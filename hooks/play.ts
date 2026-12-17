@@ -49,7 +49,16 @@ const PlayButton: ClientModule<any, { hover: boolean; down: boolean }> = (p: Pla
   const BW = p.boxW ?? S, BH = p.boxH ?? S, ox = (BW - S) / 2, oy = (BH - S) / 2
   return Box({
     width: BW * X, height: BH * Y,
-    children: rows.map(q => Box({ key: q.k, position: 'absolute', left: (q.x + ox) * X, top: (q.y + oy) * Y, width: q.w * X, height: Y, backgroundColor: q.c })),
+    // each row reaches a point into the next one of its shape, so no line of background shows between
+    // two rows when they fall between screen pixels (a thin line across the big button, seen 17/12),
+    // only toward a neighbour at least as wide, which hides it: the outline does not grow
+    children: rows.map((q, i) => {
+      const nx = rows[i + 1], pv = rows[i - 1]
+      const down = !!nx && nx.k[0] === q.k[0] && nx.x <= q.x && nx.x + nx.w >= q.x + q.w
+      const up = !down && !!pv && pv.k[0] === q.k[0] && pv.x <= q.x && pv.x + pv.w >= q.x + q.w
+      return Box({ key: q.k, position: 'absolute', left: (q.x + ox) * X, top: (q.y + oy - (up ? 1 : 0)) * Y, width: q.w * X,
+        height: (down || up ? 2 : 1) * Y, backgroundColor: q.c })
+    }),
   })
 }
 export default PlayButton
