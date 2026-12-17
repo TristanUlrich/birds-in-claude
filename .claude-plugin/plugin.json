@@ -1,6 +1,6 @@
 {
   "name": "birdsong",
-  "version": "0.15.33",
+  "version": "0.15.39",
   "description": "A real bird for each project: it sings when Claude is done and comes to your window when Claude needs you.",
   "author": {
     "name": "Tristan Ulrich"
@@ -24,10 +24,11 @@
     "when_done": {
       "type": "string",
       "title": "When Claude is done",
-      "description": "phrase: a short song from the garden. visit: the bird lands, sings a while and flies off. silent: nothing.",
+      "description": "phrase: a short song from the garden. forest: a song, then now and then another, further each time, until you are back (an hour at most). visit: the bird lands, sings a while and flies off. silent: nothing.",
       "default": "phrase",
       "options": [
         "phrase",
+        "forest",
         "visit",
         "silent"
       ]

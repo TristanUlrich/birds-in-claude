@@ -3,7 +3,7 @@
 // Under the pointer it lightens; pressed, it darkens and shrinks a point; playing, it shows a stop square.
 import type { ClientModule } from 'claude-code'
 
-type Play = { size: number; ink: string; glyph: string; cw: number; ch: number; id: string; playing?: boolean; left?: number }
+type Play = { size: number; ink: string; glyph: string; cw: number; ch: number; id: string; playing?: boolean; left?: number; boxW?: number; boxH?: number }
 
 const mix = (hex: string, to: string, k: number) => {
   const a = parseInt(hex.slice(1, 7), 16), b = parseInt(to.slice(1, 7), 16)
@@ -45,9 +45,11 @@ const PlayButton: ClientModule<any, { hover: boolean; down: boolean }> = (p: Pla
       if (w > 0.4) rows.push({ y: top + y, x: left, w, c: p.glyph, k: `t${y}` })
     }
   }
+  // the whole box answers the pointer: whole cells round the circle, which sits in its middle
+  const BW = p.boxW ?? S, BH = p.boxH ?? S, ox = (BW - S) / 2, oy = (BH - S) / 2
   return Box({
-    width: S * X, height: S * Y,
-    children: rows.map(q => Box({ key: q.k, position: 'absolute', left: q.x * X, top: q.y * Y, width: q.w * X, height: Y, backgroundColor: q.c })),
+    width: BW * X, height: BH * Y,
+    children: rows.map(q => Box({ key: q.k, position: 'absolute', left: (q.x + ox) * X, top: (q.y + oy) * Y, width: q.w * X, height: Y, backgroundColor: q.c })),
   })
 }
 export default PlayButton

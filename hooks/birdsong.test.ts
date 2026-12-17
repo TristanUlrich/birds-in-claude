@@ -102,6 +102,20 @@ test('a long turn ends in a song, a short one stays quiet', async ($, on) => {
   expect(w.toasts).toContain('Common blackbird · nonet is done')
 })
 
+test("'until you're back' keeps a finished session singing now and then, softer, and stops when you are back", async ($, on) => {
+  const w = world(); engine(on, w)
+  w.store.set('settings', { v: { when_done: 'forest' }, n: 1 })
+  await turn($, w, 60)
+  await settle()
+  const songs = w.played.filter(p => /\/done-\d\.m4a$/.test(p.asset))
+  expect(songs.length).toBeGreaterThan(2) // the first song, then more while nobody came back
+  expect(songs.at(-1)!.gain).toBeLessThan(songs[0]!.gain)
+  const n = w.played.length
+  await $.session.state({ status: 'busy' }) // you are back
+  await settle()
+  expect(w.played.length).toBe(n)
+})
+
 test('waiting brings the bird twice at most, the second softer, never the same take', async ($, on) => {
   const w = world(); engine(on, w)
   await $.session.state({ status: 'busy' })
@@ -441,7 +455,7 @@ test('the panel shows the bird, and a pick there changes the settings for every 
   }
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
   await pick(ui, 'motion', 'off')
-  await ui.select({ key: 'bird', value: 'robin' })
+  await ui.press({ key: 'bird-pick-robin' } as any)
   await ui.unmount()
   expect((w.store.get('settings')!.v as any).motion).toBe('off')
   expect((w.store.get('projects')!.v as any)['/Users/test/nonet']).toBe('robin')
@@ -598,7 +612,7 @@ async function benchTree($: any, on: any, bird: string) {
     }, n: 1 })
     for (const bodyColumns of [36, 74, 89, 130]) {
       const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns } } as any)
-      await ui.select({ key: 'bird', value: bird })
+      await ui.press({ key: `bird-pick-${bird}` } as any)
       await settle()
       const tree = await ui.drawn()
       const clients: Record<string, unknown> = {}

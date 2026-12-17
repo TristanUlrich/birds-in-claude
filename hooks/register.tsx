@@ -26,7 +26,7 @@ const art = async ($: EngineInterface, id: string, mood: Mood, px: number, bg?: 
 export type Kind = 'done' | 'call' | 'visit'
 type Prefs = {
   volume: number
-  whenDone: 'phrase' | 'visit' | 'silent'
+  whenDone: 'phrase' | 'visit' | 'forest' | 'silent'
   whenWaiting: 'call' | 'once' | 'silent'
   minTurnMs: number
   inFront: 'softer' | 'silent' | 'same'
@@ -129,7 +129,7 @@ function readPrefs(options: Record<string, unknown>): Prefs {
   const pick = <T extends string>(v: unknown, all: readonly T[], d: T): T => (all as readonly unknown[]).includes(v) ? v as T : d
   return {
     volume: Math.max(0, Math.min(100, Number(options.volume ?? 60))) / 100,
-    whenDone: pick(options.when_done, ['phrase', 'visit', 'silent'] as const, 'phrase'),
+    whenDone: pick(options.when_done, ['phrase', 'visit', 'forest', 'silent'] as const, 'phrase'),
     whenWaiting: pick(options.when_waiting, ['call', 'once', 'silent'] as const, 'call'),
     minTurnMs: Math.max(0, Number(options.min_turn ?? 20)) * 1000,
     inFront: pick(options.in_front, ['softer', 'silent', 'same'] as const, 'softer'),
@@ -757,6 +757,7 @@ async function trimmed($: EngineInterface, id: string, svg: string): Promise<str
 
 // The bird's real takes as sonograms (assets/sono, made by ecoute/directions/sono.py): 48 rows of
 // 240 digits 0 to 7 per take, the top row the highest pitch.
+const SONO_W = 960 // wider than any pane: the Svg shrinks it to its slot
 const sonoCache = new Map<string, Record<string, string[]>>()
 async function sonoOf($: EngineInterface, id: string): Promise<Record<string, string[]>> {
   if (!sonoCache.has(id)) {
@@ -824,7 +825,8 @@ function sonoDraw(all: string[], [r0, r1]: [number, number], w: number, h: numbe
     style = `<style>.ph{animation:ph ${Math.max(0.1, t1 - t0).toFixed(2)}s linear ${(t0 - play.at).toFixed(2)}s both}@keyframes ph{from{transform:translateX(0px)}to{transform:translateX(${W}px)}}</style>`
     head = `<g class="ph"><rect width="${W}" height="${h}" fill="#212120" fill-opacity=".62"/><rect width="2" height="${h}" fill="#f4f4f1"/></g>`
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w)}" height="${h}" viewBox="0 0 ${Math.round(w)} ${h}" fill="${ink}" shape-rendering="crispEdges">${style}${out}${head}</svg>`
+  // drawn wide and stretched to whatever the slot gives (Tristan, 17/12: the waves stopped short of the card)
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w)}" height="${h}" viewBox="0 0 ${Math.round(w)} ${h}" preserveAspectRatio="none" fill="${ink}" shape-rendering="crispEdges">${style}${out}${head}</svg>`
 }
 
 /** The bird's own main colour, light enough to read on a dark pane. */
@@ -898,7 +900,7 @@ async function endTake($: EngineInterface, key: string) {
 }
 
 const ROWS: readonly (readonly [string, string, Choice])[] = [
-  ['when_done', 'Claude is done', [['phrase', 'A phrase'], ['visit', 'A visit'], ['silent', 'Nothing']]],
+  ['when_done', 'Claude is done', [['phrase', 'A phrase'], ['forest', 'Until you\'re back'], ['visit', 'A visit'], ['silent', 'Nothing']]],
   ['when_waiting', 'Claude needs you', [['call', 'Calls twice'], ['once', 'Once'], ['silent', 'Nothing']]],
   ['min_turn', 'Only after', [['0', 'Any turn'], ['10', '10 s'], ['20', '20 s'], ['45', '45 s'], ['90', '90 s']]],
   ['in_front', 'Claude in front', [['softer', 'Further'], ['silent', 'Silent'], ['same', 'Same']]],
@@ -932,7 +934,7 @@ async function refreshPrefs($: EngineInterface, prefs: Prefs, options: Record<st
 /** What a row shows now, as the settings file or the panel spells it. */
 function current(prefs: Prefs, key: string): string {
   switch (key) {
-    case 'volume': return String(Math.round(prefs.volume * 5) * 20)
+    case 'volume': return String(Math.round(prefs.volume * 100))
     case 'when_done': return prefs.whenDone
     case 'when_waiting': return prefs.whenWaiting
     case 'presence': return prefs.presence
@@ -966,6 +968,8 @@ export const register: Register = (on, options) => {
   let reminder: AbortController | undefined
   let paneKind: Kind = 'done' // which of its sounds the panel lists
   let paneCols = 0
+  let forest: AbortController | undefined // 'Until you're back': the bird sings now and then while the session waits on you
+  let editSeat: string | undefined // the session row opened for editing in the panel
   let skipNextDone = false // the person stopped the turn, or an error already called them
 
   on('session.start', async ($, e, next) => {
@@ -1065,14 +1069,19 @@ export const register: Register = (on, options) => {
     const project = projectName(root)
     const muted = mutedList.includes(root)
     const voices = chorusNow.voices
-    const redraw = () => update($, tick, n => n + 1)
+    // A press redraws the pane, and the app then shows it from the top (seen in the app, 17/12): bring
+    // back into view what was pressed, so the page stays where the person is.
+    const redraw = async (keep?: string) => {
+      await update($, tick, n => n + 1)
+      if (keep) void $.clock.sleep(80).then(() => $.ui.scroll({ to: { key: keep }, in: PANE, block: 'center' })).catch(() => {})
+    }
     const set = async (key: string, value: string) => {
       await $.store.set('settings', { ...(await overrides($)), [key]: value === 'true' ? true : value === 'false' ? false : value })
       await refreshPrefs($, prefs, opts)
-      await redraw()
+      await redraw(`r-${key}`)
       const heard: Record<string, Kind | undefined> = {
         volume: 'done', presence: 'done', motion: 'done',
-        when_done: value === 'visit' ? 'visit' : value === 'phrase' ? 'done' : undefined,
+        when_done: value === 'visit' ? 'visit' : value === 'phrase' || value === 'forest' ? 'done' : undefined,
         when_waiting: value === 'silent' ? undefined : 'call',
       }
       const kind = heard[key]
@@ -1122,6 +1131,9 @@ export const register: Register = (on, options) => {
       .sort(([, x], [, y]) => (y.status === 'waiting' ? 1 : 0) - (x.status === 'waiting' ? 1 : 0) || y.at - x.at).slice(0, 8)
     // the session tiles: one still frame each, a few KB, not the whole animated drawing (40 to 60 KB)
     const seatArt = new Map<string, string>()
+    // a still tile of every drawn bird, for the pickers (the drawings are cached after the first read)
+    const tileArt = new Map<string, string>()
+    await Promise.all(DRAWN_IDS.map(async id => tileArt.set(id, still(await trimmed($, id, await art($, id, 'idle', 1))))))
     await Promise.all([...new Set(seats.map(([, s]) => s.bird))].map(async id => seatArt.set(id, still(await trimmed($, id, await art($, id, 'idle', 1))))))
     // The width the person gave the side column decides the layout: two columns when wide,
     // one when not, labels above their choices when narrow.
@@ -1129,7 +1141,6 @@ export const register: Register = (on, options) => {
     // measured in the app, to tune the steps below; written only on a change, as a write redraws the pane
     if (cols !== paneCols) { paneCols = cols; void $.store.set('pane_cols', cols) }
     const wide = cols >= 120, narrow = cols < 40
-    const CELL = 8 // shortcut: about 8 CSS pixels per cell on the desktop; measure if the waves overflow
     const mainCols = wide ? Math.min(46, Math.floor(cols * 0.42)) : cols
     // labels go above their choices wherever the choices would wrap beside them
     const stacked = narrow || (wide ? cols - mainCols - 4 < 66 : cols < 66)
@@ -1184,9 +1195,15 @@ export const register: Register = (on, options) => {
       const r = ROWS.find(([k]) => k === key)!
       if (key === 'volume') {
         const v = current(prefs, key)
-        return line(r[1], <Box key="vol" flexDirection="row" gap="sm" alignItems="center">
-          <Text dimColor size="footnote">{v}</Text>{choice(key, r[2], v, x => set(key, x), mainCols, true)}
+        segPicks.set(key, x => set(key, x))
+        // a real slider across the room the row has (Tristan, 17/12: not five bars)
+        const w = Math.max(96, ((stacked ? setCols - 4 : setCols - 22) - 5) * CW_PT)
+        if (Client && e.surface === 'desktop') return line(r[1], <Box key="vol" flexDirection="row" gap="sm" alignItems="center" flexGrow={1} justifyContent="flex-end">
+          <Client key="slider-volume" module="./slider.ts" props={{ id: key, value: Number(v), min: 0, max: 100, step: 5, ink, width: w, cw: CW_PT, ch: CH_PT }}
+            width={w / CW_PT} height={22 / CH_PT} />
+          <Box width={4} flexShrink={0}><Text dimColor size="footnote">{v}</Text></Box>
         </Box>, key)
+        return line(r[1], choice(key, r[2], String(Math.round(Number(v) / 20) * 20), x => set(key, x)), key)
       }
       return line(r[1], choice(key, r[2], current(prefs, key), v => set(key, v)), key)
     }
@@ -1206,8 +1223,8 @@ export const register: Register = (on, options) => {
     const word = (k: Kind) => kinds.find(x => x[0] === k)![1]
     const band = bandOf(sonos)
     const playButton = (id: string, size: number, where = 'take') => !Client || e.surface !== 'desktop' ? null : (
-      <Client key={`round-${where}-${id}${playingKey === id ? '-on' : ''}`} module="./play.ts" props={{ id, size, ink, glyph: '#191919', cw: CW_PT, ch: CH_PT, playing: playingKey === id, left: playingKey === id && listening ? Math.max(0, listening.dur * 1000 - (nowT - listening.from)) : 0 }}
-        width={size / CW_PT} height={size / CH_PT} />
+      <Client key={`round-${where}-${id}${playingKey === id ? '-on' : ''}`} module="./play.ts" props={{ id, size, ink, glyph: '#191919', cw: CW_PT, ch: CH_PT, playing: playingKey === id, left: playingKey === id && listening ? Math.max(0, listening.dur * 1000 - (nowT - listening.from)) : 0, boxW: Math.ceil(size / CW_PT) * CW_PT, boxH: Math.ceil(size / CH_PT) * CH_PT }}
+        width={Math.ceil(size / CW_PT)} height={Math.ceil(size / CH_PT)} />
     )
 
     // ---- the take sounding from the panel, if any
@@ -1219,13 +1236,12 @@ export const register: Register = (on, options) => {
     const last = (lastStore as { kind: Kind; n: number; at: number } | undefined)
       ?? { kind: 'done' as Kind, n: Number((await $.store.get(`last:${bird.id}:done`)) ?? 1) || 1, at: 0 }
     const lastKey = `${last.kind}-${last.n}`
-    const sonoW = Math.max(120, (mainCols - 6) * CELL)
     const heroPx = narrow ? 3 : 4, heroStacked = cols < 56
     const status = muted ? 'Quiet here' : hush ? `Hushed until ${clock(hush)}` : doing
     probe.ipc = Date.now() - t0
     const hero = card('now',
       probe.on ? <Text key="probe" dimColor size="caption">{`probe · press to draw ${probe.wait} ms · reads ${probe.ipc} ms · last draw ${probe.draw} ms · draws ${probe.renders} · presses ${probe.msgs} · ${probe.log.join(' | ')} · now ${playingKey ?? '-'}`}</Text> : null,
-      Svg && sonos[lastKey] ? <Svg key="now-sono" source={sonoSvg(sonos[lastKey]!, band, sonoW, 76, ink, 48, playAt(lastKey))} alt={`${word(last.kind)} ${last.n}`} /> : null,
+      Svg && sonos[lastKey] ? <Svg key="now-sono" source={sonoSvg(sonos[lastKey]!, band, SONO_W, 76, ink, 48, playAt(lastKey))} alt={`${word(last.kind)} ${last.n}`} height={76} /> : null,
       <Box key="now-cap" flexDirection="row" justifyContent="space-between">
         <Text dimColor size="footnote">{`${word(last.kind)} ${last.n}`}</Text>
         {playingKey === lastKey ? <Text size="footnote" color={ink}>Playing</Text>
@@ -1271,9 +1287,8 @@ export const register: Register = (on, options) => {
       // never all set aside: the bird must keep at least one
       if (next.length >= bird[kindNow].length) return
       await $.store.set('takes_off', { ...offAll, [offKey]: next })
-      await redraw()
+      await redraw(`take-${kindNow}-${n}`)
     }
-    const miniW = Math.max(80, (mainCols - 11) * CELL)
     const takes = bird[kindNow].map((secs, i) => {
       const n = i + 1, key = `${kindNow}-${n}`, kept = !off.has(n)
       const rows = sonos[key]
@@ -1291,7 +1306,7 @@ export const register: Register = (on, options) => {
           </Box>
           <Box flexDirection="row" gap="md" alignItems="center">
             <Box flexGrow={1} flexShrink={1}>
-              {Svg && rows ? <Svg source={sonoSvg(rows, band, miniW, 30, kept ? ink : '#55524d', 15, playAt(key))} alt="" /> : null}
+              {Svg && rows ? <Svg source={sonoSvg(rows, band, SONO_W, 30, kept ? ink : '#55524d', 15, playAt(key))} alt="" height={30} /> : null}
             </Box>
             {kept ? playButton(key, 30) : null}
           </Box>
@@ -1303,7 +1318,7 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="sm">
           <Text weight="semibold" size="heading">Voice <Text dimColor>{String(bird[kindNow].length)}</Text></Text>
           {choice('kind', kinds.filter(([k]) => bird[k].length).map(([k, t]) => [k, `${t}s`] as const), kindNow,
-            async v => { paneKind = v as Kind; await redraw() })}
+            async v => { paneKind = v as Kind; await redraw('voice') })}
         </Box>
         {takes}
       </Box>
@@ -1313,29 +1328,82 @@ export const register: Register = (on, options) => {
     const stateWord = (st?: string) => st === 'waiting' ? 'Needs you' : st === 'busy' ? 'Working' : st === 'idle' ? 'Done' : 'Open'
     const ago = (t: number) => { const m = Math.round((now - t) / 60_000); return m < 1 ? 'now' : m < 60 ? `${m} min` : `${Math.round(m / 60)} h` }
     const meArt = still(await trimmed($, bird.id, await art($, bird.id, 'idle', 1)))
+    // A bird picker that shows the birds (Tristan, 17/12: a list of names says nothing to most people):
+    // every drawn bird as a card, the one in force raised; the birds not drawn yet in a menu after them.
+    const fitTile = (src: string, hgt: number) => {
+      const [, vw, vh] = /viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)"/.exec(src) ?? []
+      return vw && vh ? { width: Math.round(hgt * Number(vw) / Number(vh)), height: hgt } : { height: hgt }
+    }
+    // the name under a tile: no 'Common' or 'Eurasian', it is the same bird and the tile is narrow
+    const tileName = (b: Bird) => { const n = b.name.replace(/^(Common|Eurasian|European) /, ''); return n[0]!.toUpperCase() + n.slice(1) }
+    const birdGrid = (key: string, current: string, pick: (b: Bird) => unknown) => (
+      <Box key={`grid-${key}`} flexDirection="column" gap="sm">
+        <Box flexDirection="row" flexWrap="wrap" gap="xs">
+          {DRAWN_IDS.map(id => byId(id)).filter((b): b is Bird => !!b).map(b => (
+            <Button key={`${key}-pick-${b.id}`} plain variant={b.id === current ? 'primary' : undefined} label={b.name}
+              onPress={async () => { await pick(b) }}>
+              <Box flexDirection="column" alignItems="center" width={10} paddingY="xs" backgroundColor={b.id === current ? '#34332f' : undefined}>
+                {Svg ? <Svg source={tileArt.get(b.id) ?? ''} alt={b.name} {...fitTile(tileArt.get(b.id) ?? '', 30)} /> : null}
+                <Text size="caption" wrap="truncate-end" dimColor={b.id !== current}>{tileName(b)}</Text>
+              </Box>
+            </Button>
+          ))}
+        </Box>
+        <Select key={`${key}-more`} label="More birds, by ear" value={DRAWN_IDS.includes(current) ? '' : current}
+          options={[{ value: '', label: DRAWN_IDS.includes(current) ? 'Choose' : '' }, ...BIRDS.filter(b => !DRAWN_IDS.includes(b.id)).map(b => ({ value: b.id, label: b.name }))].filter(o => o.label)}
+          onSelect={async id => { const b = byId(id); if (b) await pick(b) }} />
+      </Box>
+    )
+    const pickFor = (where: string, keep: string) => async (b: Bird) => {
+      await setProjectBird($, where, b.id)
+      void sing($, b, 'done', 1, prefs.volume, false)
+      await redraw(keep)
+    }
+    const muteFor = (where: string, isMuted: boolean, keep: string) => async (v: string) => {
+      const list = await mutedProjects($)
+      if ((v === 'off') === isMuted) return
+      await $.store.set('muted', isMuted ? list.filter(r => r !== where) : [...list, where])
+      if (where === root && !isMuted) stopSinging()
+      await redraw(keep)
+    }
     const sessionRow = (id: string, who: Bird, where: string, st: string | undefined, about: string | undefined, src: string, when: string) => {
       const calling = st === 'waiting'
       // fit the tile (40 by 34 px) whatever size the drawing came at: 26 px high, its own proportions
       const [, vw, vh] = /viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)"/.exec(src) ?? []
       const sh = vh ? 26 : undefined, sw = vw && vh ? Math.min(36, Math.round(26 * Number(vw) / Number(vh))) : undefined
+      const open = editSeat === id
+      const seatRoot = id === sid ? root : (seats.find(([k]) => k === id)?.[1].root ?? '')
       return (
-        <Box key={`seat-${id}`} flexDirection="row" gap="md" alignItems="center" paddingX="md" paddingY="sm" backgroundColor={calling ? WARM : CARD}>
+        <Box key={`seat-${id}`} flexDirection="column" backgroundColor={calling ? WARM : open ? '#262624' : CARD}>
+        <Box flexDirection="row" gap="md" alignItems="center" paddingX="md" paddingY="sm">
+          <Button key={`seat-open-${id}`} plain label={`${where}: ${who.name}`} onPress={async () => { editSeat = open ? undefined : id; await redraw(`seat-${id}`) }}>
+          <Box flexDirection="row" gap="md" alignItems="center">
           {/* no round border: in the app it takes a cell each side, and the bird had none left */}
           <Box width={5} height={2} flexShrink={0} alignItems="center" justifyContent="center" backgroundColor={CHIP}>
             {Svg && src ? <Svg source={src} alt={who.name} width={sw} height={sw && vw && vh ? Math.round(sw * Number(vh) / Number(vw)) : sh} /> : null}
           </Box>
-          <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+          <Box flexDirection="column" flexShrink={1}>
             <Text weight="semibold" wrap="truncate-end">{where}</Text>
             <Text size="footnote" wrap="truncate-end" color={calling ? CALLING : undefined} dimColor={!calling}>
               {`${short(who)} · ${stateWord(st)}${about && !narrow ? ` · ${about}` : ''}`}
             </Text>
           </Box>
+          </Box>
+          </Button>
+          <Box flexGrow={1} />
           <Box flexShrink={0}><Text dimColor size="footnote" wrap="truncate-end">{when}</Text></Box>
-          {Client && e.surface === 'desktop' && id === sid ? <Box width={22 / CW_PT} flexShrink={0} /> /* this one plays from the top */ : null}
+          {Client && e.surface === 'desktop' && id === sid ? <Box width={3} flexShrink={0} /> /* this one plays from the top */ : null}
           {Client && e.surface === 'desktop' && id !== sid ? (
-            <Client key={`hear-${id}`} module="./play.ts" props={{ id: `bird:${who.id}`, size: 22, ink: '#3a3a38', glyph: '#d8d8d4', cw: CW_PT, ch: CH_PT }}
-              width={22 / CW_PT} height={22 / CH_PT} />
+            <Client key={`hear-${id}`} module="./play.ts" props={{ id: `bird:${who.id}`, size: 22, ink: '#3a3a38', glyph: '#d8d8d4', cw: CW_PT, ch: CH_PT, boxW: 3 * CW_PT, boxH: 2 * CH_PT }}
+              width={3} height={2} />
           ) : null}
+        </Box>
+        {open && seatRoot ? (
+          <Box key={`seat-edit-${id}`} flexDirection="column" gap="sm" paddingX="md" paddingBottom="md">
+            {birdGrid(`seat-${id}`, who.id, pickFor(seatRoot, `seat-${id}`))}
+            {line(`In ${where}`, choice(`mute-${id}`, [['on', 'Sings'], ['off', 'Quiet']], mutedList.includes(seatRoot) ? 'off' : 'on', muteFor(seatRoot, mutedList.includes(seatRoot), `seat-${id}`)), `mute-${id}`)}
+          </Box>
+        ) : null}
         </Box>
       )
     }
@@ -1367,22 +1435,8 @@ export const register: Register = (on, options) => {
     const hushChoice: Choice = hush ? [['0', 'Sing'], ['on', `Until ${clock(hush)}`]] : [['0', 'Off'], ['20', '20 min'], ['60', '1 h']]
     const settings = [
       group('This session',
-        <Select key="bird" label="Bird" value={bird.id}
-          options={BIRDS.map(b => ({ value: b.id, label: b.name }))}
-          onSelect={async id => {
-            const chosen = byId(id)
-            if (!chosen) return
-            await setProjectBird($, root, chosen.id)
-            void sing($, chosen, 'done', 1, prefs.volume, false)
-            await redraw()
-          }} />,
-        line(`In ${project}`, choice('mute', [['on', 'Sings'], ['off', 'Quiet']], muted ? 'off' : 'on', async v => {
-          const list = await mutedProjects($)
-          if ((v === 'off') === muted) return
-          await $.store.set('muted', muted ? list.filter(r => r !== root) : [...list, root])
-          if (!muted) stopSinging()
-          await redraw()
-        }), 'mute'),
+        birdGrid('bird', bird.id, pickFor(root, 'grid-bird')),
+        line(`In ${project}`, choice('mute', [['on', 'Sings'], ['off', 'Quiet']], muted ? 'off' : 'on', muteFor(root, muted, 'r-mute')), 'mute'),
       ),
       group('When it sings', row('when_done'), row('when_waiting'), row('min_turn'), row('in_front')),
       group('Sound', row('volume'), row('presence'), row('motion')),
@@ -1481,6 +1535,7 @@ export const register: Register = (on, options) => {
     if (e.status !== 'busy') await refreshPrefs($, prefs, opts).catch(() => {})
     if (e.status === 'busy') {
       reminder?.abort()
+      forest?.abort(); forest = undefined
       if (before !== 'busy') stopSinging() // the person is back: let the bird go
       if (before === 'idle') { turnStart = await $.clock.now(); skipNextDone = false; worked = new Map() }
     } else if (e.status === 'waiting') {
@@ -1503,6 +1558,22 @@ export const register: Register = (on, options) => {
       if (before !== 'idle' && long && !skipNextDone && prefs.whenDone !== 'silent') {
         const kind: Kind = prefs.whenDone === 'visit' ? 'visit' : 'done'
         void announce($, prefs, kind, 'is done').catch(() => {})
+        if (prefs.whenDone === 'forest') {
+          // Tristan, 17/12: a finished session you should look at keeps its bird singing, rarely and
+          // never alike, from further each time, like a wood; it stops the moment you are back, and
+          // after an hour at most
+          forest?.abort()
+          const f = new AbortController()
+          forest = f
+          void (async () => {
+            const until = end + 60 * 60_000
+            for (let n = 1; n <= 12; n++) {
+              await $.clock.sleep(Math.round(between(70_000, 200_000) * (1 + n * 0.25)), { signal: f.signal })
+              if (f.signal.aborted || state !== 'idle' || (await $.clock.now()) > until || prefs.whenDone !== 'forest') return
+              await announce($, prefs, 'done', 'is still done', Math.max(0.45, 0.85 - n * 0.06))
+            }
+          })().catch(() => {})
+        }
       }
       turnStart = undefined
       skipNextDone = false
