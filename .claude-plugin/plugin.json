@@ -1,0 +1,135 @@
+{
+  "name": "birdsong",
+  "version": "0.15.32",
+  "description": "A real bird for each project: it sings when Claude is done and comes to your window when Claude needs you.",
+  "author": {
+    "name": "Tristan Ulrich"
+  },
+  "license": "MIT",
+  "keywords": [
+    "sound",
+    "notification",
+    "birds",
+    "ambient"
+  ],
+  "userConfig": {
+    "volume": {
+      "type": "number",
+      "title": "Volume",
+      "description": "0 to 100.",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    "when_done": {
+      "type": "string",
+      "title": "When Claude is done",
+      "description": "phrase: a short song from the garden. visit: the bird lands, sings a while and flies off. silent: nothing.",
+      "default": "phrase",
+      "options": [
+        "phrase",
+        "visit",
+        "silent"
+      ]
+    },
+    "when_waiting": {
+      "type": "string",
+      "title": "When Claude needs you",
+      "description": "call: the bird comes to your window, and once more a minute later if you have not answered. once: no second call. silent: nothing.",
+      "default": "call",
+      "options": [
+        "call",
+        "once",
+        "silent"
+      ]
+    },
+    "presence": {
+      "type": "string",
+      "title": "Where your bird sings",
+      "description": "desk: close by. window: just outside (calls always come at least this close). garden: further off, softer and duller, as birds sound across a lawn.",
+      "default": "window",
+      "options": [
+        "desk",
+        "window",
+        "garden"
+      ]
+    },
+    "space": {
+      "type": "string",
+      "title": "Birds in space",
+      "description": "moving: each bird keeps to its own corner of the garden, left or right, and moves around it like a real bird; a call flies to the middle. fixed: each bird always sings from the same spot. off: every bird in the middle.",
+      "default": "moving",
+      "options": [
+        "moving",
+        "fixed",
+        "off"
+      ]
+    },
+    "min_turn": {
+      "type": "number",
+      "title": "Sing after (seconds)",
+      "description": "No song for a turn shorter than this: you were probably watching.",
+      "default": 20,
+      "min": 0,
+      "max": 600
+    },
+    "in_front": {
+      "type": "string",
+      "title": "When Claude is the app in front",
+      "description": "softer: the bird sings from further back. silent: no song (calls still come). same: no difference.",
+      "default": "softer",
+      "options": [
+        "softer",
+        "silent",
+        "same"
+      ]
+    },
+    "quiet_hours": {
+      "type": "string",
+      "title": "Quiet hours",
+      "description": "For example 22-8 or 12:30-14. Empty: never.",
+      "default": ""
+    },
+    "quiet_in_calls": {
+      "type": "boolean",
+      "title": "Keep sounds for later during calls",
+      "description": "While any app uses a microphone (a call, a dictation), a Zoom meeting runs, or FaceTime or Teams is in front, sounds wait and come afterwards, a few seconds apart.",
+      "default": true
+    },
+    "quiet_in_focus": {
+      "type": "boolean",
+      "title": "Quiet in a Focus",
+      "description": "No song while a macOS Focus is on, when macOS lets the mod see it. Calls still come.",
+      "default": true
+    },
+    "show_name": {
+      "type": "boolean",
+      "title": "Show a line",
+      "description": "A line by the prompt, such as: Blackbird · nonet is done.",
+      "default": true
+    },
+    "movement": {
+      "type": "string",
+      "title": "How much birds move",
+      "description": "subtle, natural or wide. Used when Birds in space is moving.",
+      "default": "natural",
+      "options": [
+        "subtle",
+        "natural",
+        "wide"
+      ]
+    },
+    "notify": {
+      "type": "string",
+      "title": "Notifications",
+      "description": "calls: a notification when Claude needs you (a click opens the session). all: also when Claude is done. none: never.",
+      "default": "calls",
+      "options": [
+        "calls",
+        "all",
+        "none"
+      ]
+    }
+  },
+  "types": "./types/index.d.ts"
+}
