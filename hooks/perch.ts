@@ -27,12 +27,20 @@ const Bird: ClientModule<any, { i: number }> = (p: Perch, s) => {
       const cells = runs.map(r => r.split('.').map(Number) as [number, number, number, number])
       const filled = new Set<string>()
       for (const [x, y, w] of cells) for (let i = 0; i < w; i++) filled.add(`${x + i},${y}`)
-      return cells.map(([x, y, w, c], k) => {
-        let below = true
-        for (let i = 0; i < w && below; i++) below = filled.has(`${x + i},${y + 1}`)
+      return cells.flatMap(([x, y, w, c], k) => {
         const right = filled.has(`${x + w},${y}`)
-        return Box({ key: String(k), position: 'absolute', left: x * X, top: y * Y,
-          width: w * X + (right ? 1 / p.cw : 0), height: Y + (below ? 1 / p.ch : 0), backgroundColor: p.pal[c] })
+        const out = [Box({ key: String(k), position: 'absolute', left: x * X, top: y * Y,
+          width: w * X + (right ? 1 / p.cw : 0), height: Y, backgroundColor: p.pal[c] })]
+        // and one point down under each stretch of the run that the row below covers
+        for (let i = 0; i < w;) {
+          if (!filled.has(`${x + i},${y + 1}`)) { i++; continue }
+          let j = i
+          while (j < w && filled.has(`${x + j},${y + 1}`)) j++
+          out.push(Box({ key: `${k}d${i}`, position: 'absolute', left: (x + i) * X, top: y * Y,
+            width: (j - i) * X, height: Y + 1 / p.ch, backgroundColor: p.pal[c] }))
+          i = j
+        }
+        return out
       })
     })(),
   })
