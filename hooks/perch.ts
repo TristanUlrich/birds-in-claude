@@ -20,10 +20,21 @@ const Bird: ClientModule<any, { i: number }> = (p: Perch, s) => {
   const X = p.px / p.cw, Y = p.px / p.ch
   return Box({
     width: p.W * X, height: p.H * Y,
-    children: runs.map((r, k) => {
-      const [x, y, w, c] = r.split('.').map(Number) as [number, number, number, number]
-      return Box({ key: String(k), position: 'absolute', left: x * X, top: y * Y, width: w * X, height: Y, backgroundColor: p.pal[c] })
-    }),
+    children: (() => {
+      // At 125 % or 250 % the 1.5 pt boxes fall between screen pixels and the background shows through
+      // in thin lines between rows (seen as a line across the bird). A box reaches one point further
+      // under its neighbour, right and below, wherever that neighbour covers it, never past the bird.
+      const cells = runs.map(r => r.split('.').map(Number) as [number, number, number, number])
+      const filled = new Set<string>()
+      for (const [x, y, w] of cells) for (let i = 0; i < w; i++) filled.add(`${x + i},${y}`)
+      return cells.map(([x, y, w, c], k) => {
+        let below = true
+        for (let i = 0; i < w && below; i++) below = filled.has(`${x + i},${y + 1}`)
+        const right = filled.has(`${x + w},${y}`)
+        return Box({ key: String(k), position: 'absolute', left: x * X, top: y * Y,
+          width: w * X + (right ? 1 / p.cw : 0), height: Y + (below ? 1 / p.ch : 0), backgroundColor: p.pal[c] })
+      })
+    })(),
   })
 }
 export default Bird
