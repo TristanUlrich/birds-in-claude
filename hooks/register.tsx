@@ -984,6 +984,8 @@ export const register: Register = (on, options) => {
   let paneKind: Kind = 'done' // which of its sounds the panel lists
   let paneCols = 0
   let forest: AbortController | undefined // 'Until you're back': the bird sings now and then while the session waits on you
+  let paneOffset = 0 // the pane's first row shown, as the person left it
+  let holdScroll: { offset: number; until: number } | undefined
   let editSeat: string | undefined // the session row opened for editing in the panel
   let skipNextDone = false // the person stopped the turn, or an error already called them
 
@@ -1086,10 +1088,7 @@ export const register: Register = (on, options) => {
     const voices = chorusNow.voices
     // A press redraws the pane, and the app then shows it from the top (seen in the app, 17/12): bring
     // back into view what was pressed, so the page stays where the person is.
-    const redraw = async (keep?: string) => {
-      await update($, tick, n => n + 1)
-      if (keep) void $.clock.sleep(80).then(() => $.ui.scroll({ to: { key: keep }, in: PANE, block: 'center' })).catch(() => {})
-    }
+    const redraw = async (_keep?: string) => { await update($, tick, n => n + 1) }
     const set = async (key: string, value: string) => {
       await $.store.set('settings', { ...(await overrides($)), [key]: value === 'true' ? true : value === 'false' ? false : value })
       await refreshPrefs($, prefs, opts)
@@ -1471,6 +1470,7 @@ export const register: Register = (on, options) => {
 
     const main = <Box key="main" flexDirection="column" gap="xl">{hero}{voice}{others}</Box>
     probe.draw = Date.now() - t0
+    holdScroll = { offset: paneOffset, until: Date.now() + 1500 } // every draw: see the ui.scroll hook
     if (wide) {
       return (
         <Box flexDirection="row" gap="xl" alignItems="flex-start">
@@ -1496,6 +1496,21 @@ export const register: Register = (on, options) => {
     if (e.isTurnRunning) skipNextDone = true
     return next(e)
   })
+
+  // bench only: where the pane's window moves, and who moves it
+  // After each draw of the pane, the app slides it back to the top in jumps of several rows (seen in
+  // the app, 17/12, nobody at the wheel), and the pane draws whenever any session changes. The pane
+  // stays where the person had it: a jump of several rows back to the top is refused (Home too,
+  // shortcut: the wheel flicked hard to the very top as well); a real wheel tick still goes through.
+  on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
+    if (holdScroll && e.offset < holdScroll.offset && e.by < -2 && (e.offset === 0 || Date.now() < holdScroll.until)) {
+      if (probe.on) note(`kept ${holdScroll.offset} (asked ${e.offset})`)
+      return next({ ...e, offset: holdScroll.offset })
+    }
+    paneOffset = e.offset
+    if (probe.on) note(`moved ${e.origin.kind} ${e.offset}/${e.contentRows}`)
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   // What Claude answered last, and what still runs, for the notification.
   on('classic.Stop', async ($, e, next) => {
