@@ -27,6 +27,7 @@ export type Kind = 'done' | 'call' | 'visit'
 type Prefs = {
   volume: number
   whenDone: 'phrase' | 'visit' | 'forest' | 'silent'
+  whenHelper: 'call' | 'silent'
   whenWaiting: 'call' | 'once' | 'silent'
   minTurnMs: number
   inFront: 'softer' | 'silent' | 'same'
@@ -129,7 +130,8 @@ function readPrefs(options: Record<string, unknown>): Prefs {
   const pick = <T extends string>(v: unknown, all: readonly T[], d: T): T => (all as readonly unknown[]).includes(v) ? v as T : d
   return {
     volume: Math.max(0, Math.min(100, Number(options.volume ?? 60))) / 100,
-    whenDone: pick(options.when_done, ['phrase', 'visit', 'forest', 'silent'] as const, 'phrase'),
+    whenDone: pick(options.when_done, ['phrase', 'visit', 'forest', 'silent'] as const, 'forest'),
+    whenHelper: pick(options.when_helper, ['call', 'silent'] as const, 'call'),
     whenWaiting: pick(options.when_waiting, ['call', 'once', 'silent'] as const, 'call'),
     minTurnMs: Math.max(0, Number(options.min_turn ?? 20)) * 1000,
     inFront: pick(options.in_front, ['softer', 'silent', 'same'] as const, 'softer'),
@@ -915,7 +917,8 @@ async function endTake($: EngineInterface, key: string) {
 }
 
 const ROWS: readonly (readonly [string, string, Choice])[] = [
-  ['when_done', 'Claude is done', [['phrase', 'A phrase'], ['forest', 'Until you\'re back'], ['visit', 'A visit'], ['silent', 'Nothing']]],
+  ['when_done', 'Claude is done', [['forest', 'Until you\'re back'], ['phrase', 'A phrase'], ['visit', 'A visit'], ['silent', 'Nothing']]],
+  ['when_helper', 'A helper is done', [['call', 'A call'], ['silent', 'Nothing']]],
   ['when_waiting', 'Claude needs you', [['call', 'Calls twice'], ['once', 'Once'], ['silent', 'Nothing']]],
   ['min_turn', 'Only after', [['0', 'Any turn'], ['10', '10 s'], ['20', '20 s'], ['45', '45 s'], ['90', '90 s']]],
   ['in_front', 'Claude in front', [['softer', 'Further'], ['silent', 'Silent'], ['same', 'Same']]],
@@ -951,6 +954,7 @@ function current(prefs: Prefs, key: string): string {
   switch (key) {
     case 'volume': return String(Math.round(prefs.volume * 100))
     case 'when_done': return prefs.whenDone
+    case 'when_helper': return prefs.whenHelper
     case 'when_waiting': return prefs.whenWaiting
     case 'presence': return prefs.presence
     case 'motion': return prefs.space === 'moving' ? prefs.movement : prefs.space
@@ -1096,6 +1100,7 @@ export const register: Register = (on, options) => {
       const heard: Record<string, Kind | undefined> = {
         volume: 'done', presence: 'done', motion: 'done',
         when_done: value === 'visit' ? 'visit' : value === 'phrase' || value === 'forest' ? 'done' : undefined,
+        when_helper: value === 'call' ? 'call' : undefined,
         when_waiting: value === 'silent' ? undefined : 'call',
       }
       const kind = heard[key]
@@ -1205,6 +1210,13 @@ export const register: Register = (on, options) => {
           {control}
         </Box>
       )
+    // what the pick in force does, in one line (Tristan, 17/12: make the choice understood in the tool)
+    const doneNote = () => <Box key="done-note" paddingBottom="xs"><Text size="footnote" dimColor>{({
+      forest: 'A song now, then another now and then, further off each time, until you come back. An hour at most.',
+      phrase: 'One short song, then quiet.',
+      visit: 'The bird lands close by, sings a while, and flies off.',
+      silent: 'No song. Calls still come when Claude needs you.',
+    } as Record<string, string>)[prefs.whenDone]}</Text></Box>
     const row = (key: string) => {
       const r = ROWS.find(([k]) => k === key)!
       if (key === 'volume') {
@@ -1250,7 +1262,8 @@ export const register: Register = (on, options) => {
     const last = (lastStore as { kind: Kind; n: number; at: number } | undefined)
       ?? { kind: 'done' as Kind, n: Number((await $.store.get(`last:${bird.id}:done`)) ?? 1) || 1, at: 0 }
     const lastKey = `${last.kind}-${last.n}`
-    const heroPx = narrow ? 3 : 4, heroStacked = cols < 56
+    // Tristan, 17/12: a touch smaller, the same pixels (whole device pixels at 2x)
+    const heroPx = narrow ? 2.5 : 3.5, heroStacked = cols < 56
     const status = muted ? 'Quiet here' : hush ? `Hushed until ${clock(hush)}` : doing
     probe.ipc = Date.now() - t0
     const hero = card('now',
@@ -1452,7 +1465,7 @@ export const register: Register = (on, options) => {
         birdGrid('bird', bird.id, pickFor(root, 'grid-bird')),
         line(`In ${project}`, choice('mute', [['on', 'Sings'], ['off', 'Quiet']], muted ? 'off' : 'on', muteFor(root, muted, 'r-mute')), 'mute'),
       ),
-      group('When it sings', row('when_done'), row('when_waiting'), row('min_turn'), row('in_front')),
+      group('When it sings', row('when_done'), doneNote(), row('when_helper'), row('when_waiting'), row('min_turn'), row('in_front')),
       group('Sound', row('volume'), row('presence'), row('motion')),
       group('Quiet', line('Hush everyone', choice('hush', hushChoice, hush ? 'on' : '0', v => v === 'on' ? undefined : hushFor(Number(v))), 'hush'),
         row('quiet_hours'), row('quiet_in_calls'), row('quiet_in_focus')),
@@ -1509,6 +1522,21 @@ export const register: Register = (on, options) => {
     }
     paneOffset = e.offset
     if (probe.on) note(`moved ${e.origin.kind} ${e.offset}/${e.contentRows}`)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // A helper (a subagent) is done: a single call from far off, softly, at most once in 45 seconds
+  // (Tristan, 17/12: the main task gets the song, a subagent just a call).
+  let helperAt = 0
+  on('classic.SubagentStop', async ($, e, next) => {
+    try {
+      const now = await $.clock.now()
+      if (prefs.whenHelper === 'call' && state === 'busy' && now - helperAt > 45_000) {
+        helperAt = now
+        const { bird, root } = await projectBird($)
+        if (!(await quietReason($, prefs, root)) && !(await holdReason($, prefs, 'done'))) void sing($, bird, 'call', 2, prefs.volume * 0.5).catch(() => {})
+      }
+    } catch { /* never in the way */ }
     return next(e)
   }).catch(($, e, next) => next(e))
 

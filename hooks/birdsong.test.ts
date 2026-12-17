@@ -37,6 +37,7 @@ function engine(on: any, w: World, root = '/Users/test/nonet') {
   on('session.stop', (_: any, e: any) => ({ isTurnRunning: e.isTurnRunning }))
   on('classic.StopFailure', () => ({}))
   on('classic.Stop', () => ({}))
+  on('classic.SubagentStop', () => ({}))
   on('tool.call', () => ({ result: {} }))
   // macOS's own player, as the mod starts it: record the take, its volume and its flight.
   on('process.spawn', async function* (_: any, e: any) {
@@ -77,7 +78,7 @@ function engine(on: any, w: World, root = '/Users/test/nonet') {
 
 const world = (): World => ({
   t: Date.parse('2026-12-09T15:00:00'), front: 'com.apple.Safari', zoom: false, focus: false, platform: 'macos',
-  played: [], flights: [], toasts: [], status: [], store: new Map(),
+  played: [], flights: [], toasts: [], status: [], store: new Map<string, any>([['settings', { v: { when_done: 'phrase' }, n: 1 }]]), // the old default, for the tests written before 'forest'
 })
 declare const setTimeout: (f: () => void, ms: number) => unknown
 const settle = () => new Promise<void>(r => { setTimeout(r, 60) })
@@ -115,6 +116,19 @@ test("'until you're back' keeps a finished session singing now and then, softer,
   await $.session.state({ status: 'busy' }) // you are back
   await settle()
   expect(w.played.length).toBe(n)
+})
+
+test('a helper finishing mid-turn gets one soft call from far off, never two close together', async ($, on) => {
+  const w = world(); engine(on, w)
+  await $.session.state({ status: 'busy' })
+  await $.classic.SubagentStop({} as any)
+  await settle()
+  expect(w.played.length).toBe(1)
+  expect(w.played[0]!.asset).toMatch(/\/call-\d/)
+  w.t += 10_000
+  await $.classic.SubagentStop({} as any)
+  await settle()
+  expect(w.played.length).toBe(1)
 })
 
 test('waiting brings the bird twice at most, the second softer, never the same take', async ($, on) => {
@@ -217,7 +231,7 @@ test('quiet hours keep the bird silent', { options: { quiet_hours: '14-16' } }, 
 })
 
 test('visit mode plays a visit, silent mode nothing', { options: { when_done: 'visit' } }, async ($, on) => {
-  const w = world(); engine(on, w)
+  const w = world(); w.store.delete('settings'); engine(on, w)
   await turn($, w, 60)
   expect(w.played[0]!.asset).toMatch(/\/visit-\d\.m4a$/)
 })
@@ -235,7 +249,7 @@ test('another bird singing: ours joins it, from further back, a moment later', a
   expect(w.played.length).toBe(1)
   expect(w.played[0]!.asset).toMatch(/^sounds\/blackbird\/done-\d-far\.m4a$/) // window -> garden
   expect(w.t - at).toBeGreaterThan(250) // slipped in, did not start on the same beat
-  expect(w.t - at).toBeLessThan(2300) // and did not wait for the robin to finish
+  expect(w.t - at).toBeLessThan(2550) // and did not wait for the robin to finish (250 ms of it wait for the Stop hook's words)
 })
 
 test('a bird about to stop gets an answer instead of an overlap', async ($, on) => {

@@ -1,6 +1,6 @@
 {
   "name": "birdsong",
-  "version": "0.15.48",
+  "version": "0.15.50",
   "description": "A real bird for each project: it sings when Claude is done and comes to your window when Claude needs you.",
   "author": {
     "name": "Tristan Ulrich"
@@ -25,11 +25,21 @@
       "type": "string",
       "title": "When Claude is done",
       "description": "phrase: a short song from the garden. forest: a song, then now and then another, further each time, until you are back (an hour at most). visit: the bird lands, sings a while and flies off. silent: nothing.",
-      "default": "phrase",
+      "default": "forest",
       "options": [
         "phrase",
         "forest",
         "visit",
+        "silent"
+      ]
+    },
+    "when_helper": {
+      "type": "string",
+      "title": "When a helper is done",
+      "description": "call: when a subagent finishes during a turn, a single soft call from far off (at most one in 45 seconds). silent: nothing.",
+      "default": "call",
+      "options": [
+        "call",
         "silent"
       ]
     },
