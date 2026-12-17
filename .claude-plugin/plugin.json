@@ -1,6 +1,6 @@
 {
   "name": "birdsong",
-  "version": "0.15.40",
+  "version": "0.15.41",
   "description": "A real bird for each project: it sings when Claude is done and comes to your window when Claude needs you.",
   "author": {
     "name": "Tristan Ulrich"
@@ -123,8 +123,8 @@
     "notify": {
       "type": "string",
       "title": "Notifications",
-      "description": "calls: a notification when Claude needs you (a click opens the session). all: also when Claude is done. none: never.",
-      "default": "calls",
+      "description": "calls: a notification when Claude needs you (a click opens the session). all: also when Claude is done, with what was asked, how long it took and the first sentence of the answer. none: never.",
+      "default": "all",
       "options": [
         "calls",
         "all",

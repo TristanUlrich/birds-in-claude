@@ -36,6 +36,7 @@ function engine(on: any, w: World, root = '/Users/test/nonet') {
   on('session.state', (_: any, e: any) => ({ status: e.status }))
   on('session.stop', (_: any, e: any) => ({ isTurnRunning: e.isTurnRunning }))
   on('classic.StopFailure', () => ({}))
+  on('classic.Stop', () => ({}))
   on('tool.call', () => ({ result: {} }))
   // macOS's own player, as the mod starts it: record the take, its volume and its flight.
   on('process.spawn', async function* (_: any, e: any) {
@@ -471,13 +472,21 @@ test('notifications: a call notifies with the project and what the session is ab
   on('ui.notify', (_: any, e: any) => { sent.push(e); return { value: { isSent: true, channel: 'client' } } })
   on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
   await $.prompt.submit({ text: 'fix the   share button on the home page, it overlaps the title', origin: { kind: 'composer' } } as any).catch(() => {})
-  await turn($, w, 60)
-  expect(sent.length).toBe(0) // finishes do not notify by default
+  await $.session.state({ status: 'busy' })
+  w.t += 240_000
+  await $.classic.Stop({ last_assistant_message: 'The **share button** now sits under the title. I also checked it at 375 px.', background_tasks: [] } as any)
+  await $.session.state({ status: 'idle' })
+  await settle()
+  // a finish notifies by default, with what was asked, how long, and the first sentence of the answer
+  expect(sent[0]?.options?.title ?? sent[0]?.title).toBe('Common blackbird · nonet')
+  const done = JSON.stringify(sent[0])
+  expect(done).toContain('Done in 4 min · fix the share button on the home page')
+  expect(done).toContain('The share button now sits under the title.')
+  expect(done).not.toContain('375')
   await $.session.state({ status: 'busy' })
   await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
   await settle()
-  expect(sent[0]?.options?.title ?? sent[0]?.title).toBe('Common blackbird · nonet')
-  expect(JSON.stringify(sent[0])).toContain('Needs you: fix the share button on the home page')
+  expect(JSON.stringify(sent.at(-1))).toContain('Needs you · fix the share button on the home page')
 })
 
 test('the panel fits its column: two columns when wide, one when not; every take is listed and plays', async ($, on) => {

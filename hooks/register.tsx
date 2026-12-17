@@ -140,7 +140,7 @@ function readPrefs(options: Record<string, unknown>): Prefs {
     showName: options.show_name !== false,
     space: pick(options.space, ['moving', 'fixed', 'off'] as const, 'moving'),
     movement: pick(options.movement, ['subtle', 'natural', 'wide'] as const, 'natural'),
-    notify: pick(options.notify, ['calls', 'all', 'none'] as const, 'calls'),
+    notify: pick(options.notify, ['calls', 'all', 'none'] as const, 'all'),
   }
 }
 
@@ -602,6 +602,17 @@ export function topicOf(text: string): string {
   return line.length > 48 ? `${line.slice(0, 47).trimEnd()}…` : line
 }
 let session: 'busy' | 'waiting' | 'idle' = 'idle' // this session's state, read by the queue
+let saidFirst = '' // the first sentence of Claude's last answer, from the Stop hook
+let busyAfter = '' // background work still running when the turn ended
+let turnMs = 0 // how long the last turn took
+export function firstSentence(text: string): string {
+  const plain = text.replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_#>]+/g, '').replace(/\s+/g, ' ').trim()
+  const m = /^.{12,}?[.!?](?=\s|$)/.exec(plain)
+  const one = m ? m[0] : plain
+  return one.length > 110 ? `${one.slice(0, 109).trimEnd()}…` : one
+}
+const span = (ms: number) => ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : ms < 90 * 60_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`
 let notifyKey: string | undefined
 
 /** A notification from the app: a click on it opens this session. */
@@ -613,7 +624,11 @@ async function notifyOut($: EngineInterface, prefs: Prefs, kind: Kind, bird: Bir
     for (const c of path) h = (h * 31 + c.charCodeAt(0)) | 0
     notifyKey = `bird-${(h >>> 0).toString(36)}`
   }
-  const body = topic ? `${what[0]!.toUpperCase()}${what.slice(1)}: ${topic}` : `${what[0]!.toUpperCase()}${what.slice(1)}`
+  // Tristan, 17/12: a notification that only says the bird is done tells nothing. It says what was asked,
+  // how long it took, and the first sentence of Claude's answer (or what it waits on).
+  const head = kind === 'call' ? 'Needs you' : turnMs ? `Done in ${span(turnMs)}` : 'Done'
+  const first = kind === 'call' ? '' : saidFirst
+  const body = [topic ? `${head} · ${topic}` : head, first, kind !== 'call' && busyAfter ? `Still running: ${busyAfter}` : ''].filter(Boolean).join('\n')
   try { await $.ui.notify(body, { title: `${short(bird)} · ${projectName(root)}`, key: notifyKey }) } catch { /* no channel: the line by the prompt is enough */ }
 }
 
@@ -910,7 +925,7 @@ const ROWS: readonly (readonly [string, string, Choice])[] = [
   ['quiet_hours', 'Quiet hours', [['', 'None'], ['12-14', '12 to 14'], ['20-8', '20 to 8'], ['22-7', '22 to 7']]],
   ['quiet_in_calls', 'During calls', [['true', 'Wait'], ['false', 'Sing']]],
   ['quiet_in_focus', 'During Focus', [['true', 'Wait'], ['false', 'Sing']]],
-  ['notify', 'Notifications', [['calls', 'Needs you'], ['all', 'Always'], ['none', 'Never']]],
+  ['notify', 'Notifications', [['all', 'Always'], ['calls', 'Needs you'], ['none', 'Never']]],
   ['show_name', 'Line in the bar', [['true', 'Shown'], ['false', 'Hidden']]],
 ]
 
@@ -1472,7 +1487,7 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     try {
       const kind = e.origin?.kind
-      if (!e.command && (kind === 'composer' || kind === 'bridge')) topic = topicOf(e.text ?? '')
+      if (!e.command && (kind === 'composer' || kind === 'bridge')) topic = topicOf(e.text ?? '') || topic
     } catch { /* never in the way */ }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1481,6 +1496,16 @@ export const register: Register = (on, options) => {
     if (e.isTurnRunning) skipNextDone = true
     return next(e)
   })
+
+  // What Claude answered last, and what still runs, for the notification.
+  on('classic.Stop', async ($, e, next) => {
+    try {
+      saidFirst = firstSentence(String(e.last_assistant_message ?? ''))
+      const bg = (e.background_tasks ?? []) as { description?: string }[]
+      busyAfter = bg.length ? (bg.length === 1 ? String(bg[0]!.description ?? '1 task').slice(0, 60) : `${bg.length} tasks`) : ''
+    } catch { /* never in the way */ }
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   // The turn ended on an API error (rate limit, overload...): that needs the person.
   on('classic.StopFailure', async ($, e, next) => {
@@ -1557,7 +1582,8 @@ export const register: Register = (on, options) => {
       const long = turnStart !== undefined && end - turnStart >= prefs.minTurnMs
       if (before !== 'idle' && long && !skipNextDone && prefs.whenDone !== 'silent') {
         const kind: Kind = prefs.whenDone === 'visit' ? 'visit' : 'done'
-        void announce($, prefs, kind, 'is done').catch(() => {})
+        turnMs = end - turnStart!
+        void $.clock.sleep(250).then(() => announce($, prefs, kind, 'is done')).catch(() => {})
         if (prefs.whenDone === 'forest') {
           // Tristan, 17/12: a finished session you should look at keeps its bird singing, rarely and
           // never alike, from further each time, like a wood; it stops the moment you are back, and
