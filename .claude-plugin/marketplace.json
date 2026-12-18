@@ -1,12 +1,12 @@
 {
-  "name": "birdsong",
+  "name": "birds-in-claude",
   "owner": {
     "name": "Tristan Ulrich"
   },
-  "description": "Birdsong, a mod for Claude Code: real birdsong when Claude is done or needs you.",
+  "description": "Birds in Claude, a mod for Claude Code: real birdsong when Claude is done or needs you.",
   "plugins": [
     {
-      "name": "birdsong",
+      "name": "birds-in-claude",
       "source": "./",
       "description": "A real bird for each project: it sings when Claude is done and comes to your window when Claude needs you."
     }

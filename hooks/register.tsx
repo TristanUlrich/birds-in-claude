@@ -532,7 +532,7 @@ function stopSinging() {
 function say($: EngineInterface, prefs: Prefs, bird: Bird, root: string, what: string) {
   if (!prefs.showName) return
   const about = topic ? ` · ${topic}` : ''
-  $.ui.toast(`${short(bird)} · ${projectName(root)} ${what}${about}`, { place: 'bar', key: 'birdsong', priority: 'low', timeoutMs: 8000 })
+  $.ui.toast(`${short(bird)} · ${projectName(root)} ${what}${about}`, { place: 'bar', key: 'birds-in-claude', priority: 'low', timeoutMs: 8000 })
 }
 
 // ---------- radio: the birds of your projects around you, near and far ----------
@@ -717,7 +717,7 @@ async function announce($: EngineInterface, prefs: Prefs, kind: Kind, what: stri
 // a cell of the desktop pane in points, guessed as for the perch
 const CW_PT = 8, CH_PT = 17
 const CALLING = '#f0a35e' // the warm word for a session that needs you
-const PANE = 'birdsong'
+const PANE = 'birds-in-claude'
 
 /** Seats this session's bird in the corner of the chat (the desktop app's widget). */
 async function perchOpen($: EngineInterface, why = '') {
@@ -730,8 +730,8 @@ async function perchOpen($: EngineInterface, why = '') {
 }
 // what each drawn choice (seg.ts) does when pressed, as last drawn
 const segPicks = new Map<string, (v: string) => unknown>()
-const tick = atom({ plugin: 'birdsong', key: 'tick' } as const, 0)
-const perch = atom({ plugin: 'birdsong', key: 'perch' } as const, { mood: 'idle' as Mood, beat: 0 })
+const tick = atom({ plugin: 'birds-in-claude', key: 'tick' } as const, 0)
+const perch = atom({ plugin: 'birds-in-claude', key: 'perch' } as const, { mood: 'idle' as Mood, beat: 0 })
 /** What the perched bird does now; a new beat restarts its gesture. */
 async function perchMood($: EngineInterface, mood: Mood) {
   await update($, perch, p => ({ mood, beat: p.beat + 1 })).catch(() => {})
@@ -1001,8 +1001,8 @@ export const register: Register = (on, options) => {
     await showStatus($)
     // Test bench: a session opened in the mod's own folder shows the panel at once, so it can be looked at.
     const here = String(await $.session.root().catch(() => ''))
-    probe.on = here.endsWith('/Voliere/mod/birdsong')
-    if (here.endsWith('/Voliere/mod/birdsong')) void $.ui.open({ id: PANE, title: 'Birdsong' }).catch(() => {})
+    probe.on = here.endsWith('/Voliere/mod/birds-in-claude')
+    if (here.endsWith('/Voliere/mod/birds-in-claude')) void $.ui.open({ id: PANE, title: 'Birds in Claude' }).catch(() => {})
     return next(e)
   })
 
@@ -1060,7 +1060,7 @@ export const register: Register = (on, options) => {
       return {}
     }
     if (e.module.endsWith('perch.ts') && data?.open === true) {
-      await $.ui.open({ id: PANE, title: 'Birdsong', focus: true })
+      await $.ui.open({ id: PANE, title: 'Birds in Claude', focus: true })
       return {}
     }
     return next(e)
@@ -1071,7 +1071,7 @@ export const register: Register = (on, options) => {
     if (e.props.link || e.props.selection) return next(e)
     const { Button, Text } = $.ui.resolve(e)
     return (
-      <Button key="birdsong" onPress={() => { void $.ui.open({ id: PANE, title: 'Birdsong', focus: true }) }}>
+      <Button key="birds-in-claude" onPress={() => { void $.ui.open({ id: PANE, title: 'Birds in Claude', focus: true }) }}>
         Birds <Text dimColor>settings and garden</Text>
       </Button>
     )

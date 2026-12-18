@@ -1,4 +1,4 @@
-# Birdsong
+# Birds in Claude
 
 A real bird lives in each of your projects. When Claude finishes a long turn, it sings a
 short phrase somewhere in the garden. When Claude needs you (a permission, a question, an
@@ -16,8 +16,8 @@ is calling without looking.
 In Claude Code:
 
 ```
-/plugin marketplace add TristanUlrich/birdsong
-/plugin install birdsong@birdsong
+/plugin marketplace add TristanUlrich/birds-in-claude
+/plugin install birds-in-claude@birds-in-claude
 ```
 
 Then type `/bird` in any project to meet its bird.
@@ -129,4 +129,4 @@ terminal the mod stays silent, and the line by the prompt still shows.
 The code is MIT. The sounds come from recordings on [xeno-canto](https://xeno-canto.org) and
 [Wikimedia Commons](https://commons.wikimedia.org) and keep their licences (CC BY-SA,
 CC BY-NC-SA, CC BY-NC or public domain). Every recordist is credited in `CREDITS.md`. Since
-some licences are non-commercial, Birdsong is free and will stay free.
+some licences are non-commercial, Birds in Claude is free and will stay free.

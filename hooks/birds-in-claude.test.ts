@@ -457,8 +457,8 @@ async function pick(ui: any, key: string, value: string) {
 }
 
 const PANE = {
-  plugin: 'birdsong', component: 'Pane', requestId: 'birdsong',
-  props: { title: 'Birdsong', isFocused: false, bodyColumns: 44, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+  plugin: 'birds-in-claude', component: 'Pane', requestId: 'birds-in-claude',
+  props: { title: 'Birds in Claude', isFocused: false, bodyColumns: 44, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
 } as const
 
 test('the panel shows the bird, and a pick there changes the settings for every session', async ($, on) => {
@@ -592,7 +592,7 @@ test('on desktop the bird stands on the message box, drawn by its own small modu
   const w = world(); engine(on, w)
   on('fs.read', ($, e: any, next: any) => String(e.path).includes('/assets/perch/')
     ? { value: JSON.stringify({ W: 2, H: 1, pal: ['#000'], frames: ['0.0.1.0', '1.0.1.0'], seq: [0, 1] }) } : next(e))
-  const ui = await $.ui.mount({ plugin: 'birdsong', component: 'BesidePrompt', requestId: 'beside', surface: 'desktop',
+  const ui = await $.ui.mount({ plugin: 'birds-in-claude', component: 'BesidePrompt', requestId: 'beside', surface: 'desktop',
     props: { maxColumns: 40, floatRows: 10, floatColumns: 80, isWorking: false, view: {} } } as any)
   const bird = await ui.find({ type: 'Client' }) as any
   expect(bird).toBeTruthy()
