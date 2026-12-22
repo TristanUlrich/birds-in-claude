@@ -1,6 +1,6 @@
 {
   "name": "birds-in-claude",
-  "version": "0.15.51",
+  "version": "0.15.52",
   "description": "A real bird for each project: it sings when Claude is done and comes to your window when Claude needs you.",
   "author": {
     "name": "Tristan Ulrich"

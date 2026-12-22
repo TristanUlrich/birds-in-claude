@@ -4,10 +4,58 @@ import { BIRDS, type Bird } from './birds'
 import { birdSvg, type Mood } from './bird-svg'
 import { DRAWN_IDS } from './drawn'
 import { segWidths } from './seg'
+import { decodePng, frameRects } from './png'
+
+// The Boule birds (round, three-quarter, big eyes): one PNG sprite sheet a mood in assets/boule,
+// read here into the perch's runs (x.y.w.c a stretch of one colour) once a mood, a few kept.
+type Sprite = { W: number; H: number; pal: string[]; frames: string[]; seq: number[] }
+type BouleIndex = Record<string, Record<string, { w: number; h: number; n: number; seq: number[] }>>
+let bouleIndex: BouleIndex | null | undefined
+const bouleCache = new Map<string, Promise<Sprite | null>>()
+function boule($: EngineInterface, id: string, mood: string): Promise<Sprite | null> {
+  const key = `${id}-${mood}`
+  let got = bouleCache.get(key)
+  if (!got) {
+    got = (async () => {
+      if (bouleIndex === undefined) {
+        const text = await $.fs.read(`${$.plugin.root}/assets/boule/index.json`).catch(() => '')
+        bouleIndex = text ? JSON.parse(String(text)) as BouleIndex : null
+      }
+      const m = bouleIndex?.[id]?.[mood]
+      if (!m) return null
+      const r = await $.fs.read(`${$.plugin.root}/assets/boule/${key}.png`, { as: 'bytes' }).catch(() => null)
+      if (!r) return null
+      const bin = atob(r.base64), bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      const s = decodePng(bytes)
+      const col = Math.floor(s.w / m.w)
+      return { W: m.w, H: m.h, pal: s.pal, frames: Array.from({ length: m.n }, (_, f) => frameRects(s, col, f, m.w, m.h)), seq: m.seq }
+    })().catch(() => null)
+    if (bouleCache.size >= 6) bouleCache.delete(bouleCache.keys().next().value!)
+    bouleCache.set(key, got)
+  }
+  return got
+}
 
 // The hand-drawn bird when there is one, scaled to `px` screen points a pixel; else the old sprite.
 const drawnCache = new Map<string, string>()
+// A Boule bird drawn at px points an old pixel is drawn at px * BOULE_SCALE an own pixel: as wide on screen.
+const BOULE_SCALE = 0.7
+// The Boule bird still, first picture of the mood, as an SVG cut to the bird.
+async function bouleStill($: EngineInterface, id: string, mood: Mood, px: number): Promise<string | null> {
+  const d = await boule($, id, mood)
+  if (!d) return null
+  const rects = (d.frames[d.seq[0] ?? 0] ?? '').split(' ').filter(Boolean).map(r => r.split('.').map(Number))
+  if (!rects.length) return null
+  let x0 = d.W, y0 = d.H, x1 = 0, y1 = 0
+  for (const [x = 0, y = 0, w = 1, , h = 1] of rects) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h) }
+  const q = px * BOULE_SCALE, vw = x1 - x0, vh = y1 - y0
+  const body = rects.map(([x, y, w, c, h = 1]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${d.pal[c ?? 0]}"/>`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(vw * q)}" height="${Math.round(vh * q)}" viewBox="${x0} ${y0} ${vw} ${vh}" shape-rendering="crispEdges">${body}</svg>`
+}
 const art = async ($: EngineInterface, id: string, mood: Mood, px: number, bg?: string) => {
+  const round = await bouleStill($, id, mood, px)
+  if (round) return round
   if (!DRAWN_IDS.includes(id)) return birdSvg(id, mood, px, bg)
   const key = `${id}-${mood}`
   let svg = drawnCache.get(key)
@@ -1012,10 +1060,22 @@ export const register: Register = (on, options) => {
     if (e.surface !== 'desktop') return next(e)
     const { Box, Client } = $.ui.resolve(e)
     const { bird, root } = await projectBird($)
-    if (!DRAWN_IDS.includes(bird.id)) return next(e)
     const asleep = (await mutedProjects($)).includes(root) || (await hushedUntil($)) > 0
     const p = await read($, perch)
     const mood: Mood = asleep ? 'sleep' : e.props.isWorking ? 'work' : p.mood
+    // the Boule bird: drawn at about 75 pixels, 1 point a pixel: the bird as big on screen as the old one
+    const round = await boule($, bird.id, mood)
+    if (round) {
+      const PX = 1, CW = 8, CH = 17
+      return (
+        <Box width={0}>
+          <Box position="absolute" anchor="above" right={4}>
+            <Client key="perch" module="./perch.ts" props={{ ...round, px: PX, cw: CW, ch: CH }} width={(round.W * PX) / CW} height={(round.H * PX) / CH} />
+          </Box>
+        </Box>
+      )
+    }
+    if (!DRAWN_IDS.includes(bird.id)) return next(e)
     const key = `${bird.id}-${mood}`
     if (!perchData.has(key)) {
       const text = await $.fs.read(`${$.plugin.root}/assets/perch/${key}.json`).catch(() => '')
@@ -1117,6 +1177,7 @@ export const register: Register = (on, options) => {
     const playNow = async (kind: Kind, n: number) => { await playTake($, bird, kind, n, prefs.volume) }
     const els = $.ui.resolve(e)
     const Svg = 'Svg' in els ? els.Svg : undefined
+    const HeroClient = 'Client' in els ? (els as { Client: any }).Client : undefined
     const [p, quiet, sid, now, seatsStore, ink, sonos, lastStore, offStore] = await Promise.all([
       read($, perch), quietReason($, prefs, root), $.session.id(), $.clock.now(), $.store.get('sessions'),
       inkOf($, bird.id), sonoOf($, bird.id), $.store.get(`last_sung:${bird.id}`), $.store.get('takes_off'),
@@ -1264,6 +1325,16 @@ export const register: Register = (on, options) => {
     const lastKey = `${last.kind}-${last.n}`
     // Tristan, 17/12: a touch smaller, the same pixels (whole device pixels at 2x)
     const heroPx = narrow ? 2.5 : 3.5, heroStacked = cols < 56
+    // the bird at the top of the panel: the Boule bird moving, drawn like the perch; else the drawing
+    const heroMood: Mood = playingKey ? (playingKey.startsWith('call') ? 'call' : 'sing') : mood
+    const heroBird = async () => {
+      const round = e.surface === 'desktop' && HeroClient ? await boule($, bird.id, heroMood) : null
+      if (round) {
+        const q = heroPx * BOULE_SCALE
+        return <HeroClient key={`hero-${bird.id}-${heroMood}`} module="./perch.ts" props={{ ...round, px: q, cw: CW_PT, ch: CH_PT }} width={(round.W * q) / CW_PT} height={(round.H * q) / CH_PT} />
+      }
+      return Svg ? <Svg source={await trimmed($, bird.id, await art($, bird.id, heroMood, heroPx))} alt={alt} /> : null
+    }
     const status = muted ? 'Quiet here' : hush ? `Hushed until ${clock(hush)}` : doing
     probe.ipc = Date.now() - t0
     const hero = card('now',
@@ -1278,7 +1349,7 @@ export const register: Register = (on, options) => {
       heroStacked ? (
         <Box key="now-bird" flexDirection="column" gap="sm">
           <Box flexDirection="row" alignItems="center" justifyContent="space-between">
-            {Svg ? <Svg source={await trimmed($, bird.id, await art($, bird.id, playingKey ? (playingKey.startsWith('call') ? 'call' : 'sing') : mood, heroPx))} alt={alt} /> : null}
+            {await heroBird()}
         {playButton(lastKey, 40, 'now')}
           </Box>
             <Box flexDirection="column" flexGrow={1} flexShrink={1}>
@@ -1291,7 +1362,7 @@ export const register: Register = (on, options) => {
       </Box>
       ) : (
       <Box key="now-bird" flexDirection="row" gap="md" alignItems="center">
-        {Svg ? <Svg source={await trimmed($, bird.id, await art($, bird.id, playingKey ? (playingKey.startsWith('call') ? 'call' : 'sing') : mood, heroPx))} alt={alt} /> : null}
+        {await heroBird()}
         <Box flexDirection="column" flexGrow={1} flexShrink={1}>
           <Text weight="semibold" size="heading">{bird.name}</Text>
           <Text dimColor italic size="footnote">{bird.latin}</Text>

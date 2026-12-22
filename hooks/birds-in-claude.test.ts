@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import { findBird, flight, nextPerch, focusIsOn, frontBundle, inQuietHours, parseDuration, pathsOf, projectName, projectUnderHome } from './register'
 import { birdSvg, frame } from './bird-svg'
 import { SPRITES } from './sprites'
+import { DRAWN_IDS } from './drawn'
 import { SONO as BENCH_SONO } from './bench-data'
 
 // The engine is faked beneath the mod: a clock that sleeps by moving forward, a store,
@@ -599,6 +600,23 @@ test('on desktop the bird stands on the message box, drawn by its own small modu
   expect(bird.props.props.frames.length).toBeGreaterThan(1)
   // the module draws one coloured box per run of pixels
   expect(await ui.findAll({ type: 'Box', in: 'perch' } as any)).toHaveLength(2)
+  await ui.unmount()
+})
+
+test('the Boule bird stands on the message box, read from its PNG sheet', async ($, on) => {
+  const w = world(); engine(on, w)
+  // a sheet of two 2 by 2 pictures side by side: red, blue, see-through
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAMAAABIdo1RAAADAFBMVEUAAAD/AAAAAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADzeQWkAAAAAXRSTlMAQObYZgAAABJJREFUeJxjYGRkYGJgYGJiAAAAMQAJXSUf/QAAAABJRU5ErkJggg=='
+  on('fs.read', ($, e: any, next: any) => String(e.path).endsWith('/assets/boule/index.json')
+    ? { value: JSON.stringify(Object.fromEntries(DRAWN_IDS.map(id => [id, { idle: { w: 2, h: 2, n: 2, seq: [0, 1] } }]))) }
+    : /\/assets\/boule\/.*-idle\.png$/.test(String(e.path)) ? { value: { base64: png } } : next(e))
+  const ui = await $.ui.mount({ plugin: 'birds-in-claude', component: 'BesidePrompt', requestId: 'beside', surface: 'desktop',
+    props: { maxColumns: 40, floatRows: 10, floatColumns: 80, isWorking: false, view: {} } } as any)
+  const bird = await ui.find({ type: 'Client' }) as any
+  expect(bird).toBeTruthy()
+  expect(bird.props.props.pal.slice(0, 3)).toEqual(['#000000', '#ff0000', '#0000ff'])
+  // first picture: red on top, blue under its right half; second: one blue run, one blue run below
+  expect(bird.props.props.frames).toEqual(['0.0.2.1 1.1.1.2', '1.0.1.2 0.1.1.2'])
   await ui.unmount()
 })
 
