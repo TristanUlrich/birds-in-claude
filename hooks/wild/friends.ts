@@ -940,7 +940,7 @@ export function amis(X, h) {
   b.touche = b.vise = null;
   return mieux;
  }
- scene('balle', "on", 500, () => calme() ? 1.9 : 0, function* (a) {
+ scene('balle', "on", 1500, () => calme() ? 0.7 : 0, function* (a) {
   const s = cote(a),
    b = F.add('balle', {
     x: s > 0 ? W - 9 : 9,

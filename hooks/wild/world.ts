@@ -7,9 +7,11 @@ import { G, GAPE } from "./gestures";
 import { fauna } from "./beasts";
 import { surprises } from "./surprises";
 import { sky } from "./weather";
+import { MANIERES, manieres } from "./manners";
 import { soul, words, body, shape, sizeOf, needs, NEEDS } from "./soul";
 export const STEP = 1 / 60;
 const RUNS = new Set('blackbird song-thrush wood-thrush hermit-thrush robin skylark woodlark wood-pigeon rock-dove collared-dove carrion-crow raven magpie australian-magpie herring-gull ground-hornbill curlew stone-curlew bittern lyrebird hoopoe'.split(' '));
+const PAS = { 'wood-pigeon': 0.5, 'rock-dove': 0.58, 'collared-dove': 0.55, 'carrion-crow': 0.62, raven: 0.58, magpie: 0.75, 'australian-magpie': 0.65, 'herring-gull': 0.6, 'ground-hornbill': 0.48, curlew: 0.6, 'stone-curlew': 0.62, bittern: 0.3, lyrebird: 0.6, hoopoe: 0.62, skylark: 0.75, woodlark: 0.7 };
 export const CHAPTERS = [['seul', 'Seul'], ['rencontres', 'Rencontres'], ['deux', 'La cour'], ['ensemble', 'À deux'], ['maison', 'L’endroit'], ['nid', 'Le nid'], ['oeufs', 'Les œufs'], ['couve', 'La couvaison'], ['eclot', 'L’éclosion'], ['nichee', 'Au nid'], ['dehors', 'Dehors'], ['envol', 'L’envol'], ['apres', 'Après']];
 export function world(birds, o) {
  const {
@@ -211,7 +213,9 @@ export function world(birds, o) {
  }
  function* soft(a, name) {
   if (!here(a)) return;
-  const g = GESTURES[name];
+  const g = GESTURES[name] ?? (G[name] && {
+   make: () => G[name](r)
+  });
   if (!g || g.no?.(a.l.b)) return;
   a.busy = true;
   const tag = '!' + name;
@@ -242,6 +246,7 @@ export function world(birds, o) {
    n = Math.max(1, Math.round(Math.abs(d) / 13));
   if (Math.abs(d) < 1) return;
   if (Math.abs(d) > 24 && a.level === 0 && a.floor === null && !w.touch.has(a.id) && !clear(a, x)) return yield* fly(a, free(a, x) ?? l.x);
+  if (PAS[a.kind] && h === 5 && a.floor === null && Math.abs(d) > 5) return yield* walk(a, x, 52);
   a.goal = l.home = x;
   a.busy = true;
   play(l, '!hop', [[0.12, { flip: d > 0 ? 1 : 0 }], ...Array.from({ length: n }, () => [0.34 + r() * 0.1, {
@@ -257,15 +262,23 @@ export function world(birds, o) {
    d = x - l.x;
   if (Math.abs(d) > 12 && !sure && !w.touch.has(a.id) && !clear(a, x)) return yield* fly(a, free(a, x) ?? l.x);
   if (Math.abs(d) < 16 || !RUNS.has(a.kind)) return yield* hop(a, x);
+  yield* walk(a, x, v);
+ }
+ function* walk(a, x, v) {
+  const l = a.l,
+   d = x - l.x,
+   lent = PAS[a.kind] ?? 1,
+   vif = v > 90 || lent === 1;
+  v *= lent;
   a.goal = l.home = x;
   a.busy = true;
   play(l, '!run', [[0.12, { flip: d > 0 ? 1 : 0, lean: 0.1 }], [Math.abs(d) / v, {
    marche: 1,
    go: Math.sign(d) * v,
-   lean: 0.2,
-   ft: 0.1,
+   lean: vif ? 0.2 : 0.07,
+   ft: vif ? 0.1 : 0,
    tail: 0.06
-  }], [0.2, { marche: 0, go: 0, fx: 0, lean: -0.04, tail: 0.24 }], [0.2, { lean: 0, tail: 0, ft: 0 }]]);
+  }], [0.2, { marche: 0, go: 0, fx: 0, sway: 0, lean: vif ? -0.04 : 0, tail: vif ? 0.24 : 0 }], [0.2, { lean: 0, tail: 0, ft: 0 }]]);
   yield () => l.doing !== '!run';
   a.busy = false;
   if (Math.abs(l.x - x) < 14) yield* settle(a, x);
@@ -456,6 +469,7 @@ export function world(birds, o) {
   return P;
  }
  function reach(a, pose, face) {
+  if (a.floor !== null) pose = { ...pose, bas: 60 };
   const key = JSON.stringify(pose) + face;
   let v = a.reach.get(key);
   if (!v) {
@@ -1517,6 +1531,12 @@ export function world(birds, o) {
  const MINI = [['look', 4], ['glances', 2], ['tilt', 4], ['tail', 1.5], ['peer', 1]],
   SOIN = [['shake', 1], ['preenWing', 3], ['preenBreast', 3], ['stretchWing', 1.5], ['scratch', 1.5], ['fluff', 2], ['turnRound', 1.5], ['yawn', 0.8], ['own', 1.2]];
  function* rest(a, secs) {
+  const M = MANIERES[a.kind] ?? {},
+   tenue = () => {
+    const L = typeof M.poses === 'function' ? M.poses({ night }) : M.poses;
+    return some(...(L && odds(0.7) ? L : POSES));
+   },
+   petits = [...MINI, ...(M.mini ?? [])];
   const end = w.t + secs,
    stir = w.sky.kind ? 0.6 : 1;
   let soin = w.t + between(14, 34) * stir,
@@ -1539,7 +1559,7 @@ export function world(birds, o) {
    }
    if (wants() || w.t >= end) break;
    if (w.t > pose && !a.hold) {
-    a.hold = some(...POSES);
+    a.hold = tenue();
     pose = w.t + between(20, 45);
     continue;
    }
@@ -1558,12 +1578,12 @@ export function world(birds, o) {
     a.hold = null;
     pose = w.t + between(1, 4);
    }
-   yield* soft(a, some(...MINI));
+   yield* soft(a, some(...petits));
   }
   a.hold = null;
   a.soft = false;
  }
- const repos = a => between(40, 105) * (0.65 + 0.7 * a.soul.calme) * pace * (w.sky.kind ? 0.35 : w.sky.deep > 3 || w.sky.wet > 0.3 ? 0.6 : 1) * (w.actors.length > 1 ? 0.4 : 1);
+ const repos = a => between(40, 105) * (MANIERES[a.kind]?.calme ?? 1) * (0.65 + 0.7 * a.soul.calme) * pace * (w.sky.kind ? 0.35 : w.sky.deep > 3 || w.sky.wet > 0.3 ? 0.6 : 1) * (w.actors.length > 1 ? 0.4 : 1);
  const SIMPLE = new Set(['cherche', 'toilette', 'soleil', 'dort', 'marmonne', 'lit', 'chante', 'perche', 'descend', 'longe', 'bord', 'piquenez', 'grattouille', 'equilibre', 'installe', 'pattes', 'echo', 'patteglisse', 'unoeil', 'rentretete', 'boit', 'bain', 'abrite', 'sebroue', 'frissonne', 'flocon', 'tientbon']);
  function choose(a) {
   const L = [],
@@ -1572,7 +1592,7 @@ export function world(birds, o) {
   for (const n in ACTS) {
    const A = ACTS[n];
    let b = null;
-   if (simple && !SIMPLE.has(n)) continue;
+   if (simple && !SIMPLE.has(n) && !n.startsWith('m_')) continue;
    if (a.role === 'guest' && ['chat', 'vole', 'offre', 'part', 'courtise', 'frere', 'apprend'].includes(n)) continue;
    if (a.level !== 0 && !['chante', 'marmonne', 'descend', 'toilette', 'dort', 'lit', 'soleil', 'longe', 'abrite', 'douche', 'goutte', 'tientbon', 'flocon', 'frissonne', 'sebroue', 'hoquet', 'piquenez', 'equilibre', 'danse'].includes(n)) continue;
    if (A.duo) {
@@ -1580,7 +1600,7 @@ export function world(birds, o) {
     if (!b) continue;
    }
    const fresh = 1 - Math.exp(-(w.t - (a.last[n] ?? -999)) / (A.cool * 2)),
-    v = (A.w ? Math.max(0, A.w(a, b)) : 0) * fresh ** 2 * (a.taste?.[n] ?? 1);
+    v = (A.w ? Math.max(0, A.w(a, b)) : 0) * fresh ** 2 * (a.taste?.[n] ?? 1) * (MANIERES[a.kind]?.gout?.[n] ?? 1) * (n.startsWith('m_') ? 2.6 : 1);
    if (v > 0.001) {
     L.push([n, v, b]);
     sum += v;
@@ -2453,6 +2473,28 @@ export function world(birds, o) {
    a.need.ennui = 0;
   }
  }));
+ manieres(ACTS, {
+  w,
+  S,
+  act,
+  hop,
+  run,
+  fly,
+  free,
+  taken,
+  clear,
+  between,
+  one,
+  sat,
+  LO,
+  HI,
+  H,
+  cote: a => {
+   const s = odds(0.5) ? 1 : -1,
+    x = a.l.x + s * 70;
+   return x < LO + 10 || x > HI - 10 ? -s : s;
+  }
+ });
  w.happen = n => {
   if (n === 'rival') {
    go(EVENTS.rival.go(), null);
@@ -3512,6 +3554,7 @@ export function world(birds, o) {
   const ledges = w.nest ? [...lines, nestLedge] : lines;
   for (const a of w.actors) {
    const l = a.l;
+   l.p.bas = a.floor !== null ? 60 : S.deep > 2 ? S.depth(l.x) / l.k : 0;
    for (const n in NEEDS) a.need[n] = Math.min(1, a.need[n] + NEEDS[n] * STEP * (n === 'seul' ? 0.5 + a.soul.liant : n === 'ennui' ? 0.6 + 0.7 * a.soul.joueur : 1));
    l.ledges = ledges;
    l.trip = 1e9;

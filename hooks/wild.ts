@@ -12,7 +12,7 @@ import { boxes } from './wild/paint'
 export type WildProps = PerchProps & { surprises?: number } // how often something rare happens: 1 as usual, 0 never
 type Own = {
   w: any; id: string; W: number; H: number; off: number; at: number; last: number; pace: number; slow: number; since: number; tree: any; keys: number; back: number; ev: number; song: number; visit: string; guest: any
-  twigs: number; due: number; shownNest: Nest | undefined; nest: Nest | undefined; nestKey: string; nestDots: Dot[]; land: string; busy: string; down: number[] | null; downAt: number; held: any; ball: boolean; snow: boolean; seedTrack: number[][]
+  twigs: number; due: number; shownNest: Nest | undefined; nest: Nest | undefined; nestKey: string; nestDots: Dot[]; land: string; busy: string; down: number[] | null; downAt: number; idle?: number; held: any; ball: boolean; snow: boolean; seedTrack: number[][]
   px0: number | null; rub: { n: number; d: number; t: number }; was: string; faults: number; p: WildProps
 }
 const owns = new WeakMap<object, Own>()
@@ -134,13 +134,13 @@ const WildClient: ClientModule<any, { n: number }> = (p: WildProps, s) => {
 
   if (s.state === undefined) {
     let n = 0
-    const show = () => { const q = owns.get(s)!, old = q.tree; q.tree = paint(q, q.p); if (!old || !same(old, q.tree)) s.setState({ n: ++n }) }
+    const show = () => { const q = owns.get(s)!, old = q.tree; q.tree = paint(q, q.p); if (!old || !same(old, q.tree)) { q.idle = 0; s.setState({ n: ++n }) } else q.idle = (q.idle ?? 0) + 1 }
     s.every(16, () => {
       const q = owns.get(s)!, { w } = q, t = Date.now(), L = w.hero.l
       q.pace += (Math.min(200, t - q.last) - q.pace) * 0.06; q.last = t
       const quick = w.actors.some((a: any) => a.l.mode !== 'perch' && a.l.mode !== 'away') || !!L.seed && !L.seed.still || w.betes.L.length > 0
       if (s.isMotionReduced || !s.isWindowFocused && !quick && !w.sky.busy && !L.song && (w.hero.soft || L.mode === 'away' && !w.hero.duty) && (L.p.lid ?? 0) < 0.1) { q.at = t; return } // another window in front: it waits, eyes open
-      if (t - q.at < (quick || q.down ? q.pace * 1.3 - 12 : Math.max(w.sky.busy || !w.hero.soft ? 28 : w.hero.busy ? 42 : 66, q.pace * 1.5))) return // short of breath: fewer pictures, evenly spread
+      if (t - q.at < (quick || q.down ? q.pace * 1.3 - 12 : Math.max(w.sky.busy || !w.hero.soft ? 28 : w.hero.busy ? 42 : (q.idle ?? 0) > 1 ? 130 : 66, q.pace * 1.5))) return // short of breath: fewer pictures, evenly spread; at rest three pictures in four are the same, so it looks less often
       if (q.down && L.mode === 'perch' && t - q.downAt > 190) take(q, q.down[0]!, q.down[1]!)
       const dt = Math.min(0.2, (t - q.at) / 1000); q.at = t - (dt % STEP) * 1000
       const held = L.mode === 'held'; try { advance(q, dt, m => s.post(m)) } catch { const fresh = start(q.p, t, q, true); fresh.shownNest = q.shownNest; owns.set(s, fresh); return } // whatever went wrong, it starts another day in the same place

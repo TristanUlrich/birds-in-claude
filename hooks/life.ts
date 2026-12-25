@@ -4,7 +4,7 @@
 // What beats or shakes goes by drawn pictures, not by the clock (`beat`): each stroke has the same few
 // pictures whatever the machine's pace, or it would flicker.
 // Distances in the world are screen points: x from the region's left edge, y up from the message box.
-import { REST, type Bird, type Phrase, type Pose } from './boule'
+import { STANCE, STRIDE, REST, type Bird, type Phrase, type Pose } from './boule'
 
 export type Mood = 'idle' | 'work' | 'sing' | 'call' | 'sleep'
 type Step = [number, Record<string, number>]
@@ -32,6 +32,7 @@ export type Life = {
 
 const WALKS = new Set('wood-pigeon rock-dove collared-dove carrion-crow raven magpie australian-magpie herring-gull ground-hornbill curlew stone-curlew bittern lyrebird skylark woodlark hoopoe'.split(' '))
 const HEAVY = new Set('golden-eagle bald-eagle red-tailed-hawk tawny-owl eagle-owl ground-hornbill raven herring-gull bittern curlew loon'.split(' '))
+const BOBS = new Set('magpie hoopoe australian-magpie'.split(' ')), WADDLES = new Set('raven carrion-crow herring-gull ground-hornbill golden-eagle bald-eagle loon'.split(' '))
 const STILL = new Set(['aigle', 'chouette']) // birds that would not hop about
 const CREST = new Set(['huppe', 'alouette'])
 const big = (l: Life) => HEAVY.has(l.b.id)
@@ -57,12 +58,17 @@ const calm = (b: Bird) => STILL.has(b.style)
 const pick = (l: Life, a: number, b: number) => a + (b - a) * l.rnd()
 /** What it does of itself, each with how often. */
 export const GESTURES: Record<string, Gesture> = {
-  look: { w: 5, make: l => s([pick(l, 0.8, 1.6), { turn: 0.8 }], ...BLINK, [0.5, {}], [0.3, { turn: 0 }]) },
-  glances: { w: 5, make: l => Array.from({ length: 3 }, () => [pick(l, 0.5, 1.1), { turn: pick(l, -0.3, 1), ft: pick(l, -0.12, 0.2), fx: pick(l, -2, 2) }] as Step) },
-  tilt: { w: 5, make: () => s([0.9, { ft: 0.24, turn: 0.4 }], [0.8, { ft: -0.16 }], [0.3, { ft: 0.05 }]) },
-  sky: { w: 2, make: () => s([0.7, { ft: 0.4, turn: 0.3, gy: -1 }], [0.6, { fx: 3, ft: 0.34 }], [0.6, { fx: 5, ft: 0.26, turn: 0.7 }], ...BLINK, [0.4, {}]) },
+  // the eyes go first, the head follows in one quick turn, and the body gives way a little
+  look: { w: 5, make: l => l.rnd() < 0.5
+    ? s([0.12, { gx: -1 }], [pick(l, 0.8, 1.7), { turn: 1.7, fx: 4, ft: 0.08, sway: 0.05, gx: 0 }], ...BLINK, [pick(l, 0.2, 0.7), { ft: 0.2 }], [0.3, { turn: 0, fx: 0, ft: 0, sway: 0 }])
+    : s([0.12, { gx: 1 }], [pick(l, 0.7, 1.5), { turn: -0.7, fx: -4, ft: -0.06, lean: 0.1, tail: 0.1, gx: 0 }], ...BLINK, [pick(l, 0.2, 0.6), { ft: 0.14 }], [0.3, { turn: 0, fx: 0, ft: 0, lean: 0, tail: 0 }]) },
+  // here, there: never two turns the same way
+  glances: { w: 5, make: l => Array.from({ length: 2 + (l.rnd() * 3 | 0) }, (_, i) => { const back = i % 2 ? -0.6 : 1; return [pick(l, 0.35, 1.1), { turn: back > 0 ? pick(l, 1.1, 1.7) : pick(l, -0.7, 0), fx: back * pick(l, 2, 5), ft: pick(l, -0.14, 0.26), fy: pick(l, -2, 2), sway: back * 0.04 }] as Step }) },
+  // the head laid on one side, to see it with one eye, then with the other
+  tilt: { w: 5, make: l => s([pick(l, 0.7, 1.3), { ft: 0.42, turn: 0.5, sway: 0.09, sq: 0.03 }], ...BLINK, [pick(l, 0.5, 1.1), { ft: -0.34, turn: 0.2, sway: -0.07, fx: -2, fy: 2 }], [0.3, { ft: 0, turn: 0, sway: 0, sq: 0, fx: 0, fy: 0 }]) },
+  sky: { w: 2, make: () => s([0.15, { gy: -1 }], [0.8, { ft: 0.55, turn: 0.3, fy: -3, lean: -0.1, sq: -0.05, tail: -0.1 }], [0.7, { fx: 5, ft: 0.46, turn: 1.1 }], ...BLINK, [0.5, { fx: 7, ft: 0.36, turn: 1.8 }], [0.3, { ft: 0, fx: 0, fy: 0, turn: 0, lean: 0, sq: 0, tail: 0, gy: 0 }]) },
   doubleTake: { w: 1.5, make: () => s([0.5, { turn: 1.1 }], [0.45, { turn: -0.1 }], [1, { turn: 1.3, rond: 1, sq: -0.07, crest: 1.3 }], [0.1, { rond: 0 }], ...BLINK) },
-  behind: { w: 2, make: () => s([0.6, { sq: -0.05, turn: 1.1 }], [1.1, { turn: 1.8, ft: 0.08 }], ...BLINK, [0.4, { turn: 0.6 }]) },
+  behind: { w: 2, make: () => s([0.4, { sq: -0.06, turn: 1.4, fx: 4 }], [1.2, { turn: 2.4, fx: 10, ft: 0.1, sway: 0.1 }], ...BLINK, [0.4, { turn: 0.6, fx: 0, ft: 0, sway: 0, sq: 0 }]) },
   turnRound: { w: 3, no: calm, make: l => s(...hop(7, { flip: 1 - l.face }), [pick(l, 1.6, 3.4), { turn: 0.3 }], ...BLINK, [0.6, { ft: 0.2 }], [0.3, { ft: 0 }]) },
   yawn: { w: 0.5, make: () => s([0.4, { ft: 0.16, lid: 0.4 }], [0.9, { beak: 1, lid: 1, ft: 0.32, sq: -0.06, wing: 0.18 }], [0.35, { beak: 0, ft: 0, sq: 0.04, wing: 0 }], [0.4, { lid: 0.5, sq: 0 }], ...BLINK) },
   shake: { w: 4, make: () => s([0.45, { puff: 0.12, sq: 0.04, lid: 0.5, fan: 0.6 }], [0.95, { shk: 1.15, sq: 0 }], [0.35, { shk: 0, puff: 0.06, lid: 0 }], [0.4, { puff: 0, fan: 0 }]) },
@@ -156,7 +162,7 @@ const phrase = (P: Phrase): Step[] => P.map(([d, o]) => { // the birds' own move
 /** Which way there is room: a few steps along the box, or along the line it stands on. */
 function stroll(l: Life): Step[] {
   const [a, z] = room(l), far = (a + z) / 2 - l.x, side = l.x < a + 40 ? 1 : l.x > z - 40 ? -1 : l.rnd() < (far > 0 ? 0.62 : 0.38) ? 1 : -1, n = 2 + (l.rnd() * 6 | 0)
-  if (WALKS.has(l.b.id)) return s([0.2, { flip: side > 0 ? 1 : 0 }], [n * 0.42, { marche: 1, go: side * 26 }], [0.25, { marche: 0, go: 0, fx: 0 }], [0.8, { ft: 0.2 }], ...BLINK, [0.2, { ft: 0 }])
+  if (WALKS.has(l.b.id)) return s([0.2, { flip: side > 0 ? 1 : 0 }], [n * 0.42, { marche: 1, go: side * 26 }], [0.25, { marche: 0, go: 0, fx: 0, sway: 0 }], [0.8, { ft: 0.2 }], ...BLINK, [0.2, { ft: 0 }])
   return s([0.2, { flip: side > 0 ? 1 : 0 }], ...Array.from({ length: n }, () => [0.4, { hop: 5, by: side * 9 }] as Step), [0.9, { ft: 0.2 }], ...BLINK, [0.2, { ft: 0 }])
 }
 /** From where to where it may go on foot. */
@@ -346,6 +352,13 @@ function tick(l: Life, dt: number) {
   }
 }
 
+/** Walking: as many steps as the ground asks for, so that no foot slides; a pigeon keeps its head where it is, then throws it forward. */
+export function stepping(l: Life, ahead: number, dt: number) {
+  const { p, v, to } = l, turn = 2 * Math.PI, pace = Math.min(34, Math.max(6, Math.abs(ahead) * turn * STANCE / (2 * STRIDE * l.k)))
+  p.pas = (((p.pas + (ahead < 0 ? -1 : 1) * pace * dt) % turn) + turn) % turn
+  if (l.b.style === 'pigeon' || BOBS.has(l.b.id)) { const q = (p.pas / Math.PI) % 1; p.fx = to.fx = q < 0.68 ? -4.5 + 9 * q / 0.68 : 4.5 - 9 * (q - 0.68) / 0.32; v.fx = 0 } else to.fx = Math.sin(p.pas * 2) * 1.4
+  if (l.b.style === 'pigeon' || WADDLES.has(l.b.id)) to.sway = Math.sin(p.pas) * 0.07
+}
 function perched(l: Life, dt: number) {
   const { p, v, to } = l
   if (l.on && !under(l)) { l.on = false; l.v.sq = -2; flyTo(l, [], l.home, 0); return } // the line it stood on has gone: off it goes
@@ -392,7 +405,7 @@ function perched(l: Life, dt: number) {
     if (l.hopBy) l.x += l.hopBy * (l.k / 0.42) * dt / l.hopT
     if (p.lift <= 0) { p.lift = 0; v.lift = 0; to.lift = 0; l.air = 0; l.hopBy = 0; to.sq = 0; v.sq = 1.5; v.tail += 1.8; v.meche += 4; if (to.wing <= 0.31) to.wing = 0; v.fy += 16 }
   }
-  if (l.go) { l.x += l.go * dt; p.pas += dt * 15; to.fx = Math.sin(p.pas * 2) * (l.b.style === 'pigeon' ? 3 : 1.4) }
+  if (l.go) { l.x += l.go * dt; if (to.marche) stepping(l, l.go * (l.face ? 1 : -1), dt) }
   const [a, z] = room(l); l.x = Math.max(a, Math.min(z, l.x))
   if (!l.q.length && l.left <= 0 && !naps && l.doing !== 'typing') {
     if (l.doing) { l.doing = ''; calmDown(l); l.rest = l.mood === 'sing' ? 0.1 : l.mood === 'call' ? pick(l, 0.5, 1.5) : l.b.vif > 1 ? pick(l, 0.4, 2.2) : pick(l, 0.8, l.b.vif ? 3.4 : 4.6); if (l.mood === 'idle') l.rest *= l.vim }

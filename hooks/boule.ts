@@ -17,7 +17,7 @@ export const REST: Pose = {
   dx: 0, dy: 0, sq: 0, puff: 0, lean: 0, sway: 0, roll: 0, flip: 0, // the whole body
   fx: 0, fy: 0, ft: 0, turn: 0, gx: 0, gy: 0, lid: 0, joie: 0, rond: 0, beak: 0, crest: 1, meche: 0, // the head
   wing: 0, fly: 0, flap: 0, tail: 0, fan: 0, // wings and tail
-  patte: 0, scr: 0, une: 0, etend: 0, pend: 0, rentre: 0, pas: 0, marche: 0, // the legs
+  patte: 0, scr: 0, une: 0, etend: 0, pend: 0, rentre: 0, pas: 0, marche: 0, bas: 0, // the legs; `bas`: how far under its feet its beak may go, in a nest or in snow
   drape: 0, veil: 0, // wings let down and spread on the ground; a lyrebird's plumes thrown over its head
 }
 export const TURN = 0.45 // three-quarter: the face starts turned towards us
@@ -45,7 +45,7 @@ function oval(x: number, y: number, a: number, b: number, n = 28, e = 1): number
 type Piece = { g: string; clip: boolean; col: string; line: boolean; pts: number[]; w: number; src: any; eye?: number }
 type Rig = {
   b: Bird; L: Piece[]; c: number[]; R: number[]; feet: number[]; ground: number; tail: number[]; wing: number[]; crest: number[]
-  beak: Piece | null; tip: number[]; at: number[]; bk: number[]; long: number; pupils: { x: number; y: number; rx: number; ry: number; col: string; line: string }[]; legs: number
+  droop: number; reach: number; beak: Piece | null; tip: number[]; at: number[]; bk: number[]; long: number; pupils: { x: number; y: number; rx: number; ry: number; col: string; line: string }[]; legs: number
 }
 const rigs = new WeakMap<Bird, Rig>()
 export function rigOf(b: Bird): Rig {
@@ -83,8 +83,9 @@ export function rigOf(b: Bird): Rig {
     b, L, c, R: [body[2], body[3]], feet: [c[0], legs.length ? Math.min(...legs.map(p => p[1])) : 88], ground: legs.length ? Math.max(...L.filter(l => l.g === 'l').flatMap(l => l.pts.filter((_, i) => i % 2).map(y => y + (l.line ? l.w / 2 : 0)))) : 97,
     tail: least(pts('t'), p => (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2, c), wing: least(pts('w'), p => p[0] + 0.3 * p[1], c),
     crest: crest.length ? [crest.reduce((s, l) => s + l.pts[0], 0) / crest.length, Math.max(...crest.map(l => l.pts[1])) + 4] : c,
-    beak, bk, at: bk, tip: beak ? least(pts('k').slice(0, beak.pts.length / 2), p => p[0], bk) : bk, long: beak ? Math.min(1, 13 / Math.max(1, bk[0] - Math.min(...pts('k').map(p => p[0])))) : 1, pupils, legs: L.filter(l => l.g === 'l').length,
+    beak, bk, at: bk, tip: beak ? least(pts('k').slice(0, beak.pts.length / 2), p => p[0], bk) : bk, long: beak ? Math.min(1, 13 / Math.max(1, bk[0] - Math.min(...pts('k').map(p => p[0])))) : 1, pupils, legs: L.filter(l => l.g === 'l').length, droop: 0, reach: 1,
   }
+  r.reach = Math.max(20, ...pts('t').map(q => Math.hypot(q[0] - r!.tail[0], q[1] - r!.tail[1]))); r.droop = Math.max(0, tailEnd(r, b.q, (x, y) => [x, y]) - r.ground)
   rigs.set(b, r)
   return r
 }
@@ -139,12 +140,18 @@ function plumes(r: Rig, p: Pose, to: (x: number, y: number) => number[]): Shape[
   }
   const S = (col: string, w: number, pts: number[]) => out.push({ col, line: true, w, pts, g: 't', clip: false }), sh = Math.sin((p.pas || 0)) * 1.5
   for (const [a, h, f] of [[64, 104, 6], [98, 80, 46]]) { S('#7d3f1d', 5.4, arc(a + sh, h, f)); S('#d9813f', 3.4, arc(a + sh, h, f)) }
-  for (let i = 0; i < 6; i++) S(i % 2 ? '#c9c1b5' : '#f4efe6', 1.7, arc(68 + i * 5.5 + sh * (i % 2 ? 1 : -1), 100 - i * 4, 14 + i * 6))
+  for (let i = 0; i < 3; i++) S(i % 2 ? '#c9c1b5' : '#f4efe6', 2.6, arc(72 + i * 11 + sh * (i % 2 ? 1 : -1), 96 - i * 8, 16 + i * 11))
   return out
 }
 
+/** A step: how far a foot goes either side of the hip, and how much of the time it is on the ground. */
+export const STRIDE = 7.5, STANCE = 0.56
+/** How low the tail comes, held at that angle. */
+function tailEnd(r: Rig, tail: number, bodyOf: (x: number, y: number) => number[]): number { let y = -1e9; for (const l of r.L) if (l.g === 't') for (let i = 0; i < l.pts.length; i += 2) { const q = rot(l.pts[i], l.pts[i + 1], r.tail[0], r.tail[1], -tail); y = Math.max(y, bodyOf(q[0], q[1])[1]) } return y }
+
 function posed(r: Rig, p: Pose, u: number): Shape[] {
-  const b = r.b, sx = 1 + p.sq + p.puff, sy = 1 - p.sq + p.puff * 0.7, beak = p.beak * r.long, out: Shape[] = []
+  const sq = p.sq > 0.16 ? 0.16 + (p.sq - 0.16) * 0.45 : p.sq // it may crouch, never turn into a pancake
+  const b = r.b, sx = 1 + sq + p.puff, sy = 1 - sq + p.puff * 0.7, beak = p.beak * r.long, out: Shape[] = []
   const T = TURN + (1 - TURN) * p.turn, [fxx, fyy] = r.feet, cy = fyy + (r.c[1] - fyy) * sy
   const place = (x: number, y: number): number[] => { // rolls round its own middle, then turned over for the other side
     let q = p.roll ? rot(x, y, r.c[0], cy, p.roll) : [x, y]
@@ -153,6 +160,11 @@ function posed(r: Rig, p: Pose, u: number): Shape[] {
   }
   const bodyOf = (x: number, y: number) => { const q = rot(fxx + (x - fxx) * sx, fyy + (y - fyy) * sy, fxx, fyy, -p.lean + p.sway); return place(q[0], q[1]) }
   const faceOf = (x: number, y: number) => { const q = rot(x + T * 9, y, r.c[0], r.c[1], p.ft); return bodyOf(q[0] + p.fx, q[1] + p.fy) }
+  if (!p.roll && !(p.pend > 0.1) && !(p.fly > 0.3 && p.rentre > 0.3)) { // the ground stops the beak, however long it is, and the tail
+    const floor = r.ground + 0.6 + (p.bas || 0), low = beak > 0.02 ? rot(r.tip[0], r.tip[1], r.bk[0], r.bk[1], -beak * 0.6) : r.tip, under = () => Math.max(faceOf(r.tip[0], r.tip[1])[1], faceOf(low[0], low[1])[1]) > floor
+    if (p.lean > 0.12 && under()) { let a = 0, z = p.lean; for (let i = 0; i < 7; i++) { p.lean = (a + z) / 2; if (under()) z = p.lean; else a = p.lean } p.lean = a }
+    for (let i = 0; i < 3; i++) { const over = tailEnd(r, p.tail, bodyOf) - floor - r.droop; if (over <= 0.5) break; p.tail += over / r.reach }
+  }
   const snap = (x: number, y: number) => { const q = faceOf(x, y); return [Math.round((q[0] - x) * u) / u, Math.round((q[1] - y) * u) / u] }
   const eyes = r.pupils.map(e => snap(e.x, e.y))
   { // where it holds things: between the two halves of the beak as drawn (shorter when the face turns to us), a little inside the tip
@@ -198,10 +210,12 @@ function posed(r: Rig, p: Pose, u: number): Shape[] {
         front = [line(shade(col, 0.45), 6, [...knee, ...foot]), line(shade(belly, 0.7), 14, [...hip, ...knee]), line(belly, 11, [...hip, ...knee]), line(col, 3.4, [...knee, ...foot]), ...toes]
         continue
       }
-      const lift = near ? p.une : 0, step = p.marche ? Math.sin(p.pas + (sgn > 0 ? 0 : Math.PI)) * p.marche : 0, high = p.marche ? Math.max(0, Math.cos(p.pas + (sgn > 0 ? 0 : Math.PI))) * p.marche : 0
+      // a foot on the ground stays where it is while the body goes over it, then comes up and swings forward
+      const at = p.marche ? (((p.pas / (2 * Math.PI) + (sgn > 0 ? 0 : 0.5)) % 1) + 1) % 1 : 0, back = at / STANCE, on = (at - STANCE) / (1 - STANCE)
+      const lift = near ? p.une : 0, step = p.marche * (at < STANCE ? 2 * back - 1 : Math.cos(Math.PI * on)), high = at < STANCE ? 0 : Math.sin(Math.PI * on) * p.marche
       P = map(P, (x, y) => {
         const d = (y - top) / H // 0 at the hip, 1 at the foot
-        let X = x + step * 5 * d + (near ? p.etend * 13 * d : 0), Y = y - (lift * 0.72 + p.rentre * 0.55 + high * 0.34) * H * d - (near ? p.etend * 3 * d : 0)
+        let X = x + step * STRIDE * d + (near ? p.etend * 13 * d : 0), Y = y - (lift * 0.72 + p.rentre * 0.55 + high * 0.42) * H * d - (near ? p.etend * 3 * d : 0)
         if (p.pend) { X += p.pend * d * (3 + sgn * 2 + (p.balance ?? 0) * 6); Y += p.pend * d * 4.5 }
         const lean = rot(X, Y, fxx, fyy, (p.pend || p.rentre) ? (-p.lean + p.sway) : 0)
         return place(lean[0], lean[1])
@@ -280,8 +294,9 @@ function stroke(P: number[], w: number, c: number, set: number, only: number) {
 /** The steps a movement goes by: smaller than a pixel, it would only make the outline shimmer. */
 export function steps(p: Pose, u: number): Pose {
   const s: Record<string, number> = { dx: 1 / u, dy: 1 / u, fx: 1 / u, fy: 1 / u, sq: 1 / (72 * u), puff: 1 / (40 * u), lean: 1.2 / (60 * u), sway: 1.2 / (60 * u), ft: 1.2 / (30 * u), turn: 1 / (5 * u),
-    wing: 1.2 / (26 * u), tail: 1.2 / (26 * u), fan: 0.12, patte: 0.2, beak: 0.15, crest: 0.08, meche: 1.2 / (12 * u), roll: 1 / (34 * u), fly: 0.1, flap: 0.1, lid: 0.22, joie: 1, rond: 0.5, gx: 0.5, gy: 0.5, une: 0.1, etend: 0.1, pend: 0.2, rentre: 0.2, pas: 0.45, marche: 0.25, scr: 0.25, drape: 0.1, veil: 0.06, flip: 1, balance: 0.25, lag: 0.2 }
+    wing: 1.2 / (26 * u), tail: 1.2 / (26 * u), fan: 0.12, patte: 0.2, beak: 0.15, crest: 0.08, meche: 1.2 / (12 * u), roll: 1 / (34 * u), fly: 0.1, flap: 0.1, lid: 0.22, joie: 1, rond: 0.5, gx: 0.5, gy: 0.5, une: 0.1, etend: 0.1, pend: 0.2, rentre: 0.2, pas: 0.35, marche: 0.25, scr: 0.25, drape: 0.1, veil: 0.06, flip: 1, balance: 0.25, lag: 0.2 }
   const o: Pose = {}
+  if (p.pas > 6.284 || p.pas < 0) p = { ...p, pas: ((p.pas % 6.2832) + 6.2832) % 6.2832 } // one round of steps is always the same pictures
   for (const k in p) o[k] = s[k] ? Math.round(p[k] / s[k]) * s[k] : p[k]
   return o
 }
@@ -302,7 +317,7 @@ function paint(b: Bird, pose: Pose, u: number, thin: number, lite: number, loss:
   const cols: number[][] = [[0, 0, 0]], part: string[] = [' '], ids = new Map<string, number>()
   let x0 = WIDE, y0 = HIGH, x1 = 0, y1 = 0
   // the fine plumes of a lyrebird's tail fold away while its wings are out
-  const folded = p.fly! > 0.5 || p.wing! > 0.5
+  const folded = p.fly! > 0.5
   const list = L.filter(l => l.pts.length && !(p.veil! > 0.25 && l.g === 't' && l.veil) && !(folded && l.g === 't' && l.line && l.w < 2) && !(thin && l.line && l.w < thin && (l.clip || l.g === 'w' || l.g === 'v')) && !(lite && l.line && l.w < 2.2 && (l.clip || l.g === 'w' || l.g === 'v'))).map(l => {
     const P = new Array(l.pts.length)
     for (let i = 0; i < P.length; i += 2) { P[i] = (l.pts[i] + PX) * s; P[i + 1] = (l.pts[i + 1] + PT) * s; if (!l.clip) { const e = l.w * s; if (P[i] - e < x0) x0 = P[i] - e; if (P[i] + e > x1) x1 = P[i] + e; if (P[i + 1] - e < y0) y0 = P[i + 1] - e; if (P[i + 1] + e > y1) y1 = P[i + 1] + e } }
@@ -333,7 +348,7 @@ function paint(b: Bird, pose: Pose, u: number, thin: number, lite: number, loss:
   const sx = 1 + p.sq + p.puff, sy = 1 - p.sq + p.puff * 0.7, m = rot(r.feet[0], r.feet[1] + (r.c[1] - r.feet[1]) * sy, r.feet[0], r.feet[1], -p.lean + p.sway), f = p.flip > 0.5 ? -1 : 1
   const cx = (f > 0 ? m[0] : 2 * r.feet[0] - m[0]) + p.dx - r.R[0] * sx * 0.17 * f, cy = m[1] + p.dy - r.R[1] * sy * 0.2, rx = r.R[0] * sx * 1.02, ry = r.R[1] * sy * 1.02
   const pal: string[] = [], named = new Map<number, number>(), name = (R: number, Gg: number, B: number) => { const k = R << 16 | Gg << 8 | B; let i = named.get(k); if (i === undefined) { i = pal.length; named.set(k, i); pal.push(hex(R, Gg, B)) } return i + 1 }
-  const shades = new Map<number, number>(), fine = new Set<number>() // eyes and beak keep every pixel
+  const shades = new Map<number, number>(), fine = new Set<number>() // eyes, beak and an open veil keep every pixel
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const o = y * W + x, g = G[o]
     if (!g) { F[o] = 0; continue }
@@ -344,7 +359,7 @@ function paint(b: Bird, pose: Pose, u: number, thin: number, lite: number, loss:
       d = lite > 1 ? (dim ? 0.17 : 0) : under ? (dim ? 0.29 : 0.26) : dim ? 0.17 : 0
     }
     const k = g << 8 | (d * 100 | 0); let i = shades.get(k)
-    if (i === undefined) { const c = cols[g]; i = name(c[0] + (26 - c[0]) * d | 0, c[1] + (22 - c[1]) * d | 0, c[2] + (52 - c[2]) * d | 0); shades.set(k, i); if (part[g] === 'e' || part[g] === 'k') fine.add(i) }
+    if (i === undefined) { const c = cols[g]; i = name(c[0] + (26 - c[0]) * d | 0, c[1] + (22 - c[1]) * d | 0, c[2] + (52 - c[2]) * d | 0); shades.set(k, i); if (part[g] === 'e' || part[g] === 'k' || (part[g] === 't' && p.veil! > 0.25)) fine.add(i) }
     F[o] = i
   }
   // the outline: a pixel round it, part its neighbour's colour, part its own
