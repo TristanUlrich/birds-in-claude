@@ -1513,43 +1513,73 @@ export function world(birds, o) {
    closer(a, b, 0.05);
   }
  }
+ const POSES = [[{}, 3], [{ sq: 0.04, puff: 0.05, fy: 1.5 }, 3], [{ sq: 0.05, puff: 0.07, fy: 3, rentre: 1, dy: 5 }, 3], [{ sq: 0.06, puff: 0.1, fy: 4, rentre: 1, dy: 5, lid: 0.35 }, 2.5], [{ une: 1, puff: 0.05, sway: 0.03 }, 1.5]];
+ const MINI = [['look', 4], ['glances', 2], ['tilt', 4], ['tail', 1.5], ['peer', 1]],
+  SOIN = [['shake', 1], ['preenWing', 3], ['preenBreast', 3], ['stretchWing', 1.5], ['scratch', 1.5], ['fluff', 2], ['turnRound', 1.5], ['yawn', 0.8], ['own', 1.2]];
  function* rest(a, secs) {
-  const end = w.t + secs;
+  const end = w.t + secs,
+   stir = w.sky.kind ? 0.6 : 1;
+  let soin = w.t + between(14, 34) * stir,
+   pose = w.t + 1.2;
   a.soft = true;
+  const wants = () => a.agenda.length || a.startle || a.see && w.t > a.see.at;
   while (w.t < end && !a.agenda.length && !a.startle && here(a)) {
-   const stop = Math.min(end, w.t + between(0.8, 3.6) * (0.6 + 0.8 * a.soul.calme));
-   yield () => w.t >= stop || a.agenda.length || a.see && w.t > a.see.at;
+   const stop = Math.min(end, w.t + between(3.5, 11) * stir * (0.7 + 0.6 * a.soul.calme));
+   yield () => w.t >= stop || wants() || w.t > pose && !a.hold;
    if (a.see && w.t > a.see.at) {
     const s = a.see;
     a.see = null;
+    a.hold = null;
     if (Math.abs(s.x - a.l.x) > 14) a.l.face = s.x > a.l.x ? 1 : 0;
     a.soft = false;
     yield* act(a, s.y > a.l.y + 40 ? 'leve' : one(['penche', 'hoche', 'penche']));
     a.soft = true;
+    pose = w.t + between(2, 5);
     continue;
    }
-   if (a.agenda.length || w.t >= end) break;
-   const L = [['look', 4], ['glances', 3 + 5 * (1 - a.soul.calme)], ['tilt', 4], ['tail', 3], ['shake', 1 + 2 * a.soul.soigneux], ['preenWing', 3 * a.soul.soigneux], ['preenBreast', 3 * a.soul.soigneux], ['stretchWing', 1.4], ['scratch', 1.6], ['oneLeg', 1.6 * a.soul.calme], ['fluff', 1.6 * a.soul.calme], ['turnRound', 2], ['peer', 2], ['doubleTake', 1.4 * (1 - a.soul.calme)], ['behind', 1.5 * (1 - a.soul.hardi)], ['hum', 2 * a.soul.bavard], ['own', a.role === 'guest' ? 9 : 4], ['sneeze', 0.35], ['yawn', 0.4 + a.need.fatigue], ['crestUp', 0]].filter(q => !(a.recent ?? []).includes(q[0]));
-   let q = r() * L.reduce((s, x) => s + x[1], 0);
-   const n = (L.find(x => (q -= x[1]) <= 0) ?? L[0])[0];
-   a.recent = [n, ...(a.recent ?? [])].slice(0, 6);
-   yield* soft(a, n);
+   if (wants() || w.t >= end) break;
+   if (w.t > pose && !a.hold) {
+    a.hold = some(...POSES);
+    pose = w.t + between(20, 45);
+    continue;
+   }
+   if (w.t > soin) {
+    a.hold = null;
+    soin = w.t + between(24, 60) * stir;
+    const L = SOIN.filter(q => !(a.recent ?? []).includes(q[0])),
+     n = some(...L);
+    a.recent = [n, ...(a.recent ?? [])].slice(0, 4);
+    yield* soft(a, n);
+    pose = w.t + between(1.5, 5);
+    continue;
+   }
+   if (a.hold?.lid && odds(0.6)) continue;
+   if (w.t > pose) {
+    a.hold = null;
+    pose = w.t + between(1, 4);
+   }
+   yield* soft(a, some(...MINI));
   }
+  a.hold = null;
   a.soft = false;
  }
+ const repos = a => between(40, 105) * (0.65 + 0.7 * a.soul.calme) * pace * (w.sky.kind ? 0.35 : w.sky.deep > 3 || w.sky.wet > 0.3 ? 0.6 : 1) * (w.actors.length > 1 ? 0.4 : 1);
+ const SIMPLE = new Set(['cherche', 'toilette', 'soleil', 'dort', 'marmonne', 'lit', 'chante', 'perche', 'descend', 'longe', 'bord', 'piquenez', 'grattouille', 'equilibre', 'installe', 'pattes', 'echo', 'patteglisse', 'unoeil', 'rentretete', 'boit', 'bain', 'abrite', 'sebroue', 'frissonne', 'flocon', 'tientbon']);
  function choose(a) {
-  const L = [];
+  const L = [],
+   simple = w.actors.length < 2 && a.level === 0 && odds(0.75);
   let sum = 0;
   for (const n in ACTS) {
    const A = ACTS[n];
    let b = null;
+   if (simple && !SIMPLE.has(n)) continue;
    if (a.role === 'guest' && ['chat', 'vole', 'offre', 'part', 'courtise', 'frere', 'apprend'].includes(n)) continue;
    if (a.level !== 0 && !['chante', 'marmonne', 'descend', 'toilette', 'dort', 'lit', 'soleil', 'longe', 'abrite', 'douche', 'goutte', 'tientbon', 'flocon', 'frissonne', 'sebroue', 'hoquet', 'piquenez', 'equilibre', 'danse'].includes(n)) continue;
    if (A.duo) {
     b = partner(a);
     if (!b) continue;
    }
-   const fresh = 1 - Math.exp(-(w.t - (a.last[n] ?? -999)) / A.cool),
+   const fresh = 1 - Math.exp(-(w.t - (a.last[n] ?? -999)) / (A.cool * 2)),
     v = (A.w ? Math.max(0, A.w(a, b)) : 0) * fresh ** 2 * (a.taste?.[n] ?? 1);
    if (v > 0.001) {
     L.push([n, v, b]);
@@ -1563,6 +1593,7 @@ export function world(birds, o) {
   const A = ACTS[n];
   a.last[n] = w.t;
   a.now = "on";
+  a.depuis = w.t;
   if (b) {
    b.last[n] = w.t - A.cool * 0.5;
    yield* duo(a, b, A.go(a, b));
@@ -1606,7 +1637,7 @@ export function world(birds, o) {
     yield* a.post(a);
     continue;
    }
-   yield* rest(a, a.begun ? between(2.5, 9) * (0.5 + a.soul.calme) * pace : between(0.4, 2.2));
+   yield* rest(a, a.begun ? repos(a) : between(6, 14));
    a.begun = true;
    if (a.agenda.length) continue;
    if (w.pause && a === w.hero) continue;
@@ -2466,7 +2497,7 @@ export function world(birds, o) {
   if (o.surprises === 0) return;
   const pace = o.pace ?? 1,
    rare = 1 / (o.surprises ?? 1);
-  yield between(70, 160) * pace * rare;
+  yield between(240, 480) * pace * rare;
   for (;;) {
    const a = w.hero,
     quiet = a && ground(a) && a.floor === null && !a.agenda.length && !w.chicks.length && !w.actors.some(q => q !== a && q.l.mode !== 'away');
@@ -2479,16 +2510,16 @@ export function world(birds, o) {
      w.perform(a, n);
     }
    }
-   yield between(quiet ? 200 : 25, quiet ? 480 : 50) * pace * rare;
+   yield (quiet ? between(420, 900) : between(25, 50)) * pace * rare;
   }
  }
  function* weather() {
   if (o.surprises === 0) return;
-  yield between(300, 540) * pace;
+  yield between(600, 1100) * pace;
   for (;;) {
    const cold = w.month === 12 || w.month < 3;
    if (!S.busy) S.start(some(['pluie', 3], ['vent', 3], ['neige', cold ? 3 : 0]));
-   yield between(700, 1300) * pace;
+   yield between(1500, 2700) * pace;
   }
  }
  function* passing() {
@@ -3362,7 +3393,7 @@ export function world(birds, o) {
   X.fy = 0.7 * s.e * c;
   X.beak = s.e > 0.6 && !a.carry && !l.song && p.beak < 0.2 ? 0.22 + 0.1 * c : 0;
   if (w.t > s.next) {
-   const vif = p.lid < 0.35 && !a.hold;
+   const vif = p.lid < 0.35 && !(a.hold?.lid > 0.2);
    s.next = w.t + between(0.5, vif ? 2.6 : 5);
    if (vif && odds(0.75)) {
     s.gx = between(-0.9, 0.5);
@@ -3407,6 +3438,11 @@ export function world(birds, o) {
     continue;
    }
    if (typeof v.value === 'number') q.wait = v.value;else q.until = v.value;
+  }
+  if (w.hero?.now && !w.hero.libre && w.t - (w.hero.depuis ?? w.t) > 75 && w.actors.length < 2 && here(w.hero)) {
+   w.faute = 'long: ' + w.hero.now;
+   w.hero.depuis = w.t;
+   w.hero.casse = true;
   }
   if (w.hero?.casse) {
    w.hero.casse = false;

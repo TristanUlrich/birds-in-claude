@@ -156,7 +156,7 @@ function readPrefs(options: Record<string, unknown>): Prefs {
     notify: pick(options.notify, ['calls', 'all', 'none'] as const, 'all'),
     flights: pick(options.flights, ['never', 'rare', 'usual', 'often'] as const, 'usual'),
     surprises: pick(options.surprises, ['never', 'rare', 'usual', 'often'] as const, 'usual'),
-    lands: options.lands !== false, nest: options.nest !== false, visitors: options.visitors !== false,
+    lands: options.lands !== false, nest: options.nest === true, visitors: options.visitors !== false,
     seeds: options.seeds !== false, signs: options.signs !== false, grows: options.grows !== false,
   }
 }

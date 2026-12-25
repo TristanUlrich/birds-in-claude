@@ -140,7 +140,7 @@ const WildClient: ClientModule<any, { n: number }> = (p: WildProps, s) => {
       q.pace += (Math.min(200, t - q.last) - q.pace) * 0.06; q.last = t
       const quick = w.actors.some((a: any) => a.l.mode !== 'perch' && a.l.mode !== 'away') || !!L.seed && !L.seed.still || w.betes.L.length > 0
       if (s.isMotionReduced || !s.isWindowFocused && !quick && !w.sky.busy && !L.song && (w.hero.soft || L.mode === 'away' && !w.hero.duty) && (L.p.lid ?? 0) < 0.1) { q.at = t; return } // another window in front: it waits, eyes open
-      if (t - q.at < (quick || q.down ? q.pace * 1.3 - 12 : Math.max(w.hero.soft && !w.sky.busy ? 42 : 28, q.pace * 1.5))) return // short of breath: fewer pictures, evenly spread
+      if (t - q.at < (quick || q.down ? q.pace * 1.3 - 12 : Math.max(w.sky.busy || !w.hero.soft ? 28 : w.hero.busy ? 42 : 66, q.pace * 1.5))) return // short of breath: fewer pictures, evenly spread
       if (q.down && L.mode === 'perch' && t - q.downAt > 190) take(q, q.down[0]!, q.down[1]!)
       const dt = Math.min(0.2, (t - q.at) / 1000); q.at = t - (dt % STEP) * 1000
       const held = L.mode === 'held'; try { advance(q, dt, m => s.post(m)) } catch { const fresh = start(q.p, t, q, true); fresh.shownNest = q.shownNest; owns.set(s, fresh); return } // whatever went wrong, it starts another day in the same place

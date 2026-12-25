@@ -198,120 +198,8 @@ export function inventions(X, h) {
   a.busy = false;
   yield* act(a, [[0.18, { ft: 0.2, lean: 0 }], ...Array.from({ length: 3 }, () => [[0.12, { beak: 0.28, sq: 0.02 }], [0.12, { beak: 0, sq: 0 }]]).flat(), [0.12, { ft: 0 }]]);
  }
- scene('pomme', "on", 800, () => calme() ? saison(8, 9, 10, 11) : 0, function* (a) {
-  const s = cote(a);
-  return {
-   s,
-   b: F.add('pomme', {
-    x: a.l.x + s * between(48, 60),
-    y: H + 10,
-    vx: 0,
-    vy: -60
-   })
-  };
- }, [['croque', 1.4, function* (a, { b }) {
-  yield* suis(a, b, 3, () => b.y === 0 && b.vy === 0);
-  yield* act(a, 'surprend');
-  yield* pres(a, b.x, 33);
-  for (let k = 1; k < 4; k++) yield* mord(a, b, k);
-  const s = Math.sign(b.x - a.l.x),
-   z = pose(a, b.x + s * 34);
-  if (z !== null) {
-   yield* fly(a, z, 0, [{ x: b.x, y: 50, v: 150 }]);
-   yield* turn(a, b.x);
-  }
-  for (let k = 1; k < 4; k++) yield* mord(a, b, k);
-  sat(a, 'faim', 1);
-  yield* act(a, 'repu');
-  b.do = 'fane';
-  yield* act(a, 'piquenez');
- }], ['habitant', 1.4, function* (a, { b }) {
-  yield* suis(a, b, 3, () => b.y === 0 && b.vy === 0);
-  yield* pres(a, b.x, 33);
-  yield* mord(a, b, 1);
-  yield* mord(a, b, 2);
-  b.cv = a.l.x > b.x ? 1 : -1;
-  a.hold = { lean: 0.2, gy: 1, ft: -0.15 };
-  yield 0.4;
-  b.ver = 1;
-  b.trem = 0.4;
-  yield 0.35;
-  a.hold = null;
-  yield* act(a, 'sursaut');
-  yield* act(a, 'penche');
-  b.ver = 0.55;
-  yield 0.5;
-  b.ver = 1;
-  yield* act(a, 'louche');
-  if (odds(0.5)) {
-   yield* pres(a, b.x, 36);
-   a.hold = { sq: 0.12, lean: 0.14, rond: 1 };
-   yield 0.7;
-   b.ver = 0;
-   a.hold = null;
-   yield* act(a, 'toc1');
-   yield 0.7;
-   b.cv = -b.cv;
-   b.ver = 1;
-   yield 0.4;
-   yield* act(a, 'surprend');
-   yield* act(a, 'boude');
-  } else {
-   yield* act(a, 'reverence');
-   b.ver = 0.5;
-   yield 0.4;
-   b.ver = 1;
-   yield* act(a, 'recule' + (a.l.face ? 'G' : 'D'));
-   yield* act(a, 'soupir');
-  }
-  b.ver = 0;
-  yield 0.6;
-  b.do = 'fane';
- }], ['newton', 1.3, function* (a, { b, s }) {
-  b.x = a.l.x + s * 2;
-  b.y = H + 30;
-  b.on1 = a;
-  b.cote1 = s;
-  yield* act(a, 'toilette');
-  yield attend(() => b.hit || b.y === 0, 4);
-  if (b.hit) {
-   a.l.v.sq = 1.6;
-   yield* act(a, 'tonk');
-  }
-  yield* turn(a, b.x);
-  yield* act(a, 'surprend');
-  a.hold = { ft: 0.42, gy: -1, rond: 1 };
-  yield 0.9;
-  a.hold = { ft: -0.2, gy: 1 };
-  yield 0.6;
-  a.hold = { ft: 0.42, gy: -1, turn: 0.4 };
-  yield 0.8;
-  a.hold = null;
-  yield* act(a, 'epoustoufle');
-  yield* pres(a, b.x, 33);
-  b.tenue = 1;
-  yield* bond(a, b.x, 18, 0.45, 12);
-  let on = true;
-  mene(a, () => [b.x, 18], () => !on);
-  yield* act(a, 'fier');
-  a.hold = { marche: 1, wing: 0.5, sway: 0.05 };
-  for (let k = 0; k < 40; k++) {
-   const v = Math.sin(k / 5) * 34;
-   b.vx = v;
-   b.x = dans(b.x + v * 0.05, 30);
-   yield 0.05;
-  }
-  b.vx = 0;
-  on = false;
-  a.hold = null;
-  yield* tombe(a, -s * 20);
-  yield* act(a, 'culbute');
-  b.tenue = 0;
-  b.do = 'fane';
-  yield* act(a, 'hoche');
- }]]);
  const DORT = { lid: 1, puff: 0.14, fy: 3, ft: -0.08 };
- const seul = a => w.actors.length < 2 && a.floor === null;
+ const seul = a => w.actors.length < 2 && a.floor === null && a.level === 0;
  function* surplace(a) {
   yield* act(a, 'baille');
   a.busy = true;
@@ -394,7 +282,8 @@ export function inventions(X, h) {
   l.face = s > 0 ? 1 : 0;
   let k = 0;
   const va = function* (x, v) {
-   while (here(a) && Math.abs(x - l.x) > 1) {
+   const fin = w.t + 12;
+   while (here(a) && w.t < fin && Math.abs(x - l.x) > 1) {
     const q = l.x + Math.sign(x - l.x) * v / 60;
     if (taken(a, q, 0)) break;
     l.x = l.home = a.goal = q;

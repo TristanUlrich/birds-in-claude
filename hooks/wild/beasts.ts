@@ -34,11 +34,6 @@ const ART = {
 const EC = { t: '#a9643a', u: '#c98653', r: '#9a5630', w: '#e6cfae', e: '#1d1613', n: '#4a2c1c' },
  HE = { s: '#6b5a4a', d: '#a08d75', f: '#cdb491', e: '#1d1815', n: '#2b211c', l: '#8f7a5e' },
  PL = { a: '#e9edf0', b: '#c3ccd3', c: '#8d98a1', d: '#f3efe8' };
-export const forme = L => {
- const G = new Map();
- for (const [cx, cy, rx, ry, c] of L) for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1 && y < 0) G.set(x + ',' + y, [x, y, c]);
- return bandes([...G.values()]);
-};
 export const bandes = C => {
  const out = [],
   R = C.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
@@ -52,11 +47,6 @@ export const bandes = C => {
   if (m) m[3]++;else M.push(q);
  }
  return M;
-};
-const ECU = {
- queue: forme([[-9, -5, 6, 6, EC.t], [-14, -13, 7, 10, EC.t], [-15, -26, 7, 10, EC.t], [-10, -36, 7, 5, EC.t], [-16, -25, 4, 10, EC.u], [-11, -36, 5, 3, EC.u], [-14, -13, 3, 6, EC.u]]),
- assis: forme([[0, -11, 8, 12, EC.r], [4, -12, 5, 9, EC.w], [-3, -6, 7, 7, EC.t], [-3, -6, 5, 5, EC.r], [4, -1, 6, 2, EC.n], [1, -33, 2.4, 4.6, EC.n], [2, -32, 1.6, 4, EC.r], [6, -32, 2, 4, EC.r], [4, -25, 7, 6, EC.r], [7, -23, 5, 4, EC.w], [5, -28, 5, 2.6, EC.r], [7, -26, 1.6, 2, EC.e], [12.5, -24.5, 1.6, 1.4, EC.n]]),
- court: [0, 1].map(k => forme([[-18, -13 - k * 3, 11, 5, EC.t], [-28, -15 - k * 4, 6, 5, EC.t], [-20, -14 - k * 3, 9, 2.6, EC.u], [k ? -6 : -12, -2, k ? 3 : 6, 2.2, EC.n], [k ? 5 : 13, -2, k ? 3 : 6, 2.2, EC.n], [-6, -9, 8, 7, EC.r], [4, -9, 10, 6, EC.r], [3, -5, 9, 2.6, EC.w], [12, -21, 2.2, 4, EC.r], [16, -14, 6.5, 5.5, EC.r], [19, -11, 4, 3, EC.w], [18, -16, 1.6, 2, EC.e], [22.6, -13, 1.5, 1.4, EC.n]]))
 };
 Object.assign(ART, {
  ecureuil: [art(14, EC, ['..uutt......................', '.uutttt.....................', 'uuttttttt...........r.r.....', 'uttttttttt..........rrrr....', '.utt..tttttrrrrrrr.rrrerr...', '......ttrrrrrrrrrrrrrrrrrn..', '.......rrrrrrrrrrrrrrrww....', '......rrrrrrrrrrrrrwww......', '....rrrr..........rrrr......', '..rrr................rrr....']), art(14, EC, ['...uuttt....................', '..uuttttt...................', '..uttttttt.....r.r..........', '..utttttttt....rrrr.........', '...uttttttrrrrrrrerr........', '....uttttrrrrrrrrrrrn.......', '......ttrrrrrrrrrrww........', '........rrrrrrrrww..........', '.........rrrr.rrr...........', '..........rrrrr.............'])],
@@ -114,8 +104,6 @@ function cercle(r, c, ex = 1, ey = 1, from = -1) {
  }
  return out;
 }
-const BALLONS = [['#d5503f', '#ef8574', '#b93f31'], ['#4f86c4', '#8fb8e6', '#3a68a0'], ['#e0a53a', '#f4cd7c', '#b9822a'], ['#5fa36a', '#93cb99', '#47804f'], ['#c06a9c', '#e09cc2', '#974f7a']];
-const PAPIER = ['#e9b24a', '#d5503f', '#5c8ac4', '#6fae6a', '#e8e2d2', '#c06a9c'];
 export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
  const HK = Math.max(1, (H / 220) ** 1.3);
  const L = [],
@@ -406,37 +394,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
    }
    if (!left) kill(b);
   },
-  convoi(b, dt) {
-   b.v = (b.v ?? 0) + ((b.stop ? 0 : 10) - (b.v ?? 0)) * dt * 3;
-   b.x += b.d * b.v * dt;
-   b.y = b.pose ? Math.max(0, (b.y ?? 0) - dt * 8) : Math.min(3, (b.y ?? 0) + dt * 5);
-   if (b.d > 0 ? b.x > b.fin : b.x < b.fin) {
-    b.bas = (b.bas ?? 0) + dt * 9;
-    if (b.bas > 14) kill(b);
-   }
-  },
-  escargot(b, dt) {
-   if (b.t > 70 && b.do === '') b.do = 'descend';
-   b.peur = Math.max(0, (b.peur ?? 0) - dt);
-   b.in = (b.in ?? 0) + ((b.peur > 0 ? 1 : 0) - (b.in ?? 0)) * Math.min(1, dt * (b.peur > 0 ? 9 : 1.3));
-   if (b.do === 'monte') {
-    b.y += dt * 4;
-    if (b.y >= 0) {
-     b.y = 0;
-     b.do = '';
-    }
-   } else if (b.do === 'descend') {
-    b.y -= dt * 4;
-    if (b.y < -20) kill(b);
-   } else {
-    if (b.glisse) {
-     b.x += b.glisse * dt;
-     b.glisse *= 1 - Math.min(1, dt * 1.3);
-     if (Math.abs(b.glisse) < 3) b.glisse = 0;
-    } else if (b.in < 0.2) b.x += b.d * (b.vif ?? 3.4) * dt * (0.55 + 0.45 * Math.sin(b.t * 1.6));
-    if (b.d > 0 ? b.x > b.fin : b.x < b.fin) b.do = 'descend';
-   }
-  },
   coccinelle(b, dt) {
    if (b.do === 'monte') {
     b.y += dt * 7;
@@ -482,40 +439,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
     b.at2 ??= b.t;
     if (b.t - b.at2 > 0.35 && (vole(b, b.x + b.d * 160, H + 30, 90, dt, 22) || loin(b))) kill(b);
    }
-  },
-  araignee(b, dt) {
-   if (b.sur) {
-    const q = b.sur();
-    b.x = b.x0 = q[0];
-    b.y = q[1] + 1;
-    return;
-   }
-   if (b.do === 'tombe') {
-    tomber(b, dt, 500, 0.2);
-    if (b.y === 0) {
-     b.do = 'file';
-     b.fuite = b.x > W / 2 ? 1 : -1;
-    }
-    return;
-   }
-   if (b.do === 'file') {
-    b.x += b.fuite * 70 * dt;
-    if (b.x < -10 || b.x > W + 10) kill(b);
-    return;
-   }
-   const t = b.up ? H + 10 : b.want;
-   b.vy = (b.vy ?? 0) + ((t - b.y) * (b.up ? 5 : 1.1) - (b.vy ?? 0)) * Math.min(1, dt * 3);
-   b.y += Math.max(-34 * HK, Math.min(170, b.vy)) * dt;
-   const len = Math.max(20, H - b.y);
-   b.av = (b.av ?? 0) + (-Math.sin(b.a ?? 0.05) * 700 / len - (b.av ?? 0) * 0.25 + S.wind * S.gust * 6) * dt;
-   b.a = (b.a ?? 0.05) + b.av * dt;
-   if (main(b, 14)) b.av += Math.sign(b.x - S.hand.x) * dt * 6;
-   b.x = b.x0 + Math.sin(b.a) * len;
-   if (!b.up && b.t > b.next) {
-    b.next = b.t + between(1.5, 4);
-    b.want = Math.max(b.low, Math.min(b.low + 60, b.want + between(-24, 20)));
-   }
-   if (b.up && b.y > H) kill(b);
   },
   gland(b, dt) {
    if (b.do === 'descend') {
@@ -601,64 +524,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
     }
    }
   },
-  ballon(b, dt) {
-   b.R ??= f.corde(b.x, b.y - 9.5, 8, 5);
-   b.w = (b.w ?? 0) * (1 - dt * 2.4);
-   if (b.do === 'fuse') {
-    b.gaz -= dt * 0.55;
-    b.cap += b.tour * dt;
-    if (odds(dt * 3)) b.tour = between(-9, 9);
-    const v = 90 + 210 * Math.max(0, b.gaz);
-    b.vx += (Math.cos(b.cap) * v - b.vx) * dt * 7;
-    b.vy += (Math.sin(b.cap) * v - b.vy) * dt * 7;
-    if (b.x < 26) b.cap = 0;
-    if (b.x > W - 26) b.cap = Math.PI;
-    if (b.y > H - 26) b.cap = -1.57;
-    if (b.y < 26) b.cap = 1.57;
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    if ((b.n = (b.n ?? 0) + 1) % 5 === 0) S.P.push({ k: 'poudre', x: b.x, y: b.y - 6, vx: -b.vx * 0.2, vy: -b.vy * 0.2, t: 0, life: 0.5, s: 1 });
-    if (b.gaz <= 0) {
-     b.do = 'mou';
-     b.vx *= 0.3;
-     b.vy = 0;
-    }
-   } else if (b.do === 'mou') {
-    tomber(b, dt, 260, 0);
-    b.vx *= 1 - dt * 3;
-   } else {
-    const T = b.on?.(),
-     up = b.free ? 46 : (b.want - b.y) * 0.9 + 5 * Math.sin(b.t * 1.1);
-    if (main(b, 24)) {
-     b.vx += Math.sign(b.x - S.hand.x) * 260 * dt;
-     b.vy += 60 * dt;
-    }
-    const ex = b.free ? b.d * 9 : b.dx ?? 0;
-    b.vx += (ex + S.wind * S.gust * 130 + 5 * Math.sin(b.t * 0.7) - b.vx) * dt * 1.5;
-    b.vy += (up - b.vy) * dt * 2.2;
-    if (T) {
-     const dx = b.x - T[0],
-      dy = b.y - 9.5 - T[1],
-      d = Math.hypot(dx, dy),
-      m = 34;
-     if (d > m) {
-      b.x -= dx / d * (d - m);
-      b.y -= dy / d * (d - m);
-      b.vx -= dx / d * Math.max(0, (b.vx * dx + b.vy * dy) / d);
-      b.vy -= dy / d * Math.max(0, (b.vx * dx + b.vy * dy) / d);
-     }
-    }
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-   }
-   b.p = (b.p ?? 0) + (Math.max(-0.5, Math.min(0.5, -b.vx / 110)) - (b.p ?? 0)) * dt * 4;
-   corde(b.R, dt, [b.x - Math.sin(b.p) * 8, b.y - (b.do === 'mou' ? 2 : 9.5)], b.on?.(), b.do === 'mou' ? 3 : 5);
-   if (b.y > H + 60 || b.x < -34 || b.x > W + 34) kill(b);
-   if (b.do === 'mou' && b.descend) {
-    b.bas = (b.bas ?? 0) + dt * 10;
-    if (b.bas > 12) kill(b);
-   }
-  },
   avion(b, dt) {
    if (b.do === 'pose') {
     b.sol = (b.sol ?? 0) + dt;
@@ -727,115 +592,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
   },
   etoile(b) {
    if (b.t > 1.1) kill(b);
-  },
-  astre(b, dt) {
-   if (b.t < 0) return;
-   if (!b.pose) {
-    b.vy -= 210 * dt;
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    if ((b.n = (b.n ?? 0) + 1) % 4 === 0) S.P.push({ k: 'eclat', x: b.x, y: b.y + 2, vx: 0, vy: 10, t: 0, life: 0.35, c: '#c9b67a' });
-    if (b.y <= 5) {
-     b.y = 5;
-     eclats(b.x, 5, 3, ['#fff6dc', '#f1c75b'], 50);
-     if (Math.abs(b.vy) < 60) {
-      b.pose = true;
-      b.vy = 0;
-     } else {
-      b.vy = -b.vy * 0.5;
-      b.vx *= 0.6;
-     }
-    }
-   } else {
-    b.vx *= 1 - dt * 2;
-    b.x += b.vx * dt;
-    if (b.monte) {
-     b.y += dt * (10 + (b.t - b.monte) * 40);
-     if (b.y > H) kill(b);
-    }
-   }
-  },
-  migration(b, dt) {
-   const B = b.B ??= Array.from({ length: b.n ?? 11 }, (_, i) => ({
-    r: i,
-    x: b.x - b.d * Math.ceil(i / 2) * 17 + between(-8, 8),
-    y: b.y + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 6.5 + between(-5, 5),
-    vx: b.d * 40,
-    vy: 0,
-    ph: r() * 6,
-    f: between(6.4, 7.4),
-    g: 0
-   }));
-   if (b.t > (b.relais ??= between(6, 9))) {
-    b.relais = b.t + between(7, 11);
-    for (const q of B) q.r = q.r === 0 ? B.length - 1 : q.r - (q.r === 1 ? 1 : 0) || q.r;
-    const T = [...B].sort((p, q) => p.r - q.r);
-    T.forEach((q, i) => {
-     q.r = i;
-    });
-   }
-   b.x += b.d * (b.v ?? 38) * dt;
-   b.y += Math.sin(b.t * 0.55) * 4 * dt;
-   let near = 0;
-   for (const q of B) {
-    const k = Math.ceil(q.r / 2),
-     s = q.r % 2 ? -1 : 1,
-     tx = b.x - b.d * k * 17 + Math.sin(b.t * 0.6 + q.ph) * 3 - (q.tard ?? 0) * b.d,
-     ty = b.y + s * k * 6.5 + Math.cos(b.t * 0.8 + q.ph) * 2.2;
-    q.tard = Math.max(0, (q.tard ?? 0) - dt * 9);
-    q.vx += ((tx - q.x) * 1.9 - (q.vx - b.d * (b.v ?? 38)) * 2.2) * dt;
-    q.vy += ((ty - q.y) * 1.9 - q.vy * 2.2) * dt;
-    q.x += q.vx * dt;
-    q.y += q.vy * dt;
-    q.g = Math.max(0, q.g - dt);
-    if (!q.tard && q.g === 0 && odds(dt * 0.09)) q.g = between(0.6, 1.4);
-    q.ph2 = (q.ph2 ?? k * 0.8) + dt * (q.g ? 0 : q.f * (q.tard ? 1.5 : 1));
-    if (q.x > -30 && q.x < W + 30) near++;
-   }
-   if (!near && b.t > 6) kill(b);
-  },
-  rapace(b, dt) {
-   b.x += b.d * (b.v ?? 44) * dt;
-   b.y += Math.sin(b.t * 0.9) * 3 * dt;
-   b.p = Math.sin(b.t * 0.8);
-   if (b.d > 0 ? b.x > W + 50 : b.x < -50) kill(b);
-  },
-  grenouille(b, dt) {
-   if (b.langue) {
-    b.langue.t += dt;
-    if (b.langue.t > 0.34) b.langue = null;
-   }
-   if (b.sur) {
-    const q = b.sur();
-    b.x = q[0];
-    b.y = q[1];
-    return;
-   }
-   if (b.air) {
-    b.vy -= 520 * dt;
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    if (b.y <= (b.do === 'rentre' ? -16 : 0)) {
-     if (b.do === 'rentre') return kill(b);
-     b.y = 0;
-     b.air = false;
-     b.n = (b.n ?? 0) + 1;
-     b.next = b.t + between(1.2, 3.6);
-     const p = w.things.find(t => t.k === 'flaque' && Math.abs(t.x - b.x) < 30);
-     if (p) {
-      p.ring = 0.5;
-      p.rx = b.x;
-     }
-    }
-   } else if (!b.stop && (b.t > b.next || b.saute)) {
-    b.saute = false;
-    if (b.n >= b.max) b.do = 'rentre';
-    if (b.x > nx - 60) b.d = -1;
-    if (b.x < 40) b.d = 1;
-    b.air = true;
-    b.vy = between(120, 165);
-    b.vx = b.d * between(48, 80);
-   }
   },
   aigrette(b, dt) {
    if (b.do === 'perche') {
@@ -932,79 +688,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
    }
    if (b.x < -20 || b.x > W + 20) kill(b);
   },
-  chenille(b, dt) {
-   if (b.do === 'monte') {
-    b.y += dt * 6;
-    if (b.y >= 0) {
-     b.y = 0;
-     b.do = 'marche';
-    }
-   } else if (b.do === 'marche') {
-    if (!b.stop) b.c = (b.c + dt * (b.vif ?? 0.75)) % 1;
-    const e = b.c < 0.5 ? b.c * 2 : 2 - b.c * 2,
-     s = e * e * (3 - 2 * e),
-     q = 7 + 9 * s,
-     l0 = b.l ?? q;
-    if (b.c < 0.5) b.x += 0;else b.x += b.d * Math.max(0, l0 - q);
-    b.l = q;
-    if (b.d > 0 ? b.x > b.fin : b.x < b.fin) b.do = 'descend';
-   } else if (b.do === 'boule') {
-    if (b.t > b.until) b.do = 'marche';
-   } else if (b.do === 'cocon') {
-    b.file = Math.min(1, (b.file ?? 0) + dt / 3.5);
-   } else if (b.do === 'descend') {
-    b.y -= dt * 6;
-    if (b.y < -14) kill(b);
-   }
-  },
-  libellule(b, dt) {
-   if (b.do === 'perche') {
-    const q = b.sur();
-    b.x += (q[0] - b.x) * Math.min(1, dt * 16);
-    b.y += (q[1] - b.y) * Math.min(1, dt * 16);
-    b.vx = 0;
-    return;
-   }
-   if (b.do === 'part') {
-    b.vx += (b.d * 330 - b.vx) * dt * 5;
-    b.vy += (40 - b.vy) * dt * 3;
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    if (loin(b)) kill(b);
-    return;
-   }
-   if (b.t > (b.next ?? 0)) {
-    b.next = b.t + between(0.7, 1.9);
-    const c = b.cx?.() ?? W / 2;
-    b.tx = Math.max(20, Math.min(W - 20, c + between(-130, 130)));
-    b.ty = between(34, 120);
-   }
-   const dx = b.tx - b.x,
-    dy = b.ty - b.y,
-    d = Math.hypot(dx, dy) || 1,
-    v = Math.min(300, d * 7);
-   b.vx += (dx / d * v - b.vx) * Math.min(1, dt * 9);
-   b.vy += (dy / d * v - b.vy) * Math.min(1, dt * 9);
-   b.x += b.vx * dt;
-   b.y += (b.vy + Math.sin(b.t * 5) * 7) * dt;
-   if (Math.abs(b.vx) > 12) b.d = Math.sign(b.vx);
-  },
-  ecureuil(b, dt) {
-   if (b.do === 'assis') {
-    b.v = 0;
-    return;
-   }
-   if (b.do === 'file') {
-    b.ph = (b.ph ?? 0) + dt * 2.6;
-    b.x += b.d * (b.vif ?? 150) * dt;
-    b.y = Math.max(0, Math.sin(b.ph * TAU)) * 9;
-    if (b.but !== undefined && (b.x - b.but) * b.d > 0) {
-     b.do = 'assis';
-     b.y = 0;
-    }
-    if (b.x < -30 || b.x > W + 30) kill(b);
-   }
-  },
   champignon(b, dt) {
    b.g = Math.min(1, (b.g ?? 0) + dt / (b.lent ?? 5));
    b.w = (b.w ?? 0) * (1 - dt * 3);
@@ -1012,32 +695,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
     b.y -= dt * 7;
     if (b.y < -30) kill(b);
    }
-  },
-  papier(b, dt) {
-   b.vx += (Math.sin(b.t * 3 + b.ph) * 26 + S.wind * S.gust * 200 - b.vx) * dt * 2;
-   b.vy = (b.vy ?? -190) + (-30 * Math.max(1, Math.sqrt(H / 220)) - (b.vy ?? -190)) * dt * (H > 300 ? 0.9 : 2);
-   b.x += b.vx * dt;
-   b.y = Math.max(0, b.y + b.vy * dt);
-   if (b.y === 0) {
-    b.vx = 0;
-    b.sol = (b.sol ?? 0) + dt;
-    if (b.sol > b.reste) kill(b);
-   }
-  },
-  baie(b, dt) {
-   if (b.held) return;
-   if (b.do === 'descend') {
-    b.y -= dt * 12;
-    if (b.y < -9) kill(b);
-    return;
-   }
-   tomber(b, dt, 560, 0.3);
-   b.a = (b.a ?? 0) + b.vx * dt / 3;
-   if (b.bec) {
-    const q = b.bec();
-    if (b.vy < 0 && b.y < q[1] + 5) kill(b);
-   }
-   if (b.t > 60) b.do = 'descend';
   }
  };
  f.add = (k, o = {}) => {
@@ -1121,14 +778,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
     Q = (u, R, w2, c) => [Math.round(18 + Math.cos(a + u) * R - w2 / 2), Math.round(-9 + Math.sin(a + u) * R - 1), w2, 2, c];
    return [...s.map(q => [q[0], q[1] - (q[0] > 2 ? 2 : 0), q[2], q[3], q[4]]), ...D0(18, 9, 9, '#7a5a3c'), ...D0(17, 10, 6, '#8d6b49'), Q(0, 5, 4, '#5f452d'), Q(2.2, 5, 3, '#a98559'), Q(4.1, 5, 4, '#5f452d'), Q(5.2, 2, 2, '#a98559')];
   },
-  escargot(b) {
-   const i = b.in ?? 0,
-    e = Math.round(9 * (1 - i)),
-    s = Math.round(Math.sin(b.t * 1.6)),
-    body = '#c4ad8a',
-    d = '#a08a69';
-   return [[-15 + s, -2, 23 + e - s, 2, d], [-12 + s, -4, 21 + e - s, 2, body], ...(e > 2 ? ART.tete.map(q => [q[0] + e + 3, q[1] - 2, q[2], q[3], q[4]]) : []), ...D0(-2, 11, 9, '#8a5638'), ...D0(-3, 12, 6, '#b57a4c'), ...D0(-2, 11, 4, '#74452c'), ...D0(-3, 11, 2, '#c98d5a'), [-7, -18, 5, 1, '#e0ab78']];
-  },
   coccinelle(b) {
    if (b.do === 'vol' || b.do === 'lance' || b.do === 'part' && b.t - (b.at2 ?? b.t) > 0.12) {
     const q = (b.t * 26 | 0) % 2;
@@ -1136,12 +785,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
    }
    const D = ART.coccinelle[Math.floor(b.leg ?? 0) & 1];
    return b.raide ? paroi(D, b.raide) : D;
-  },
-  araignee(b) {
-   const q = Math.sin(b.t * (b.do === 'file' ? 24 : 5)) > 0 ? 1 : 0,
-    D = '#6b5a52',
-    k = b.do === 'file' ? 4 : 0;
-   return [[-3, -7, 7, 6, '#8a7468'], [-2, -8, 5, 1, '#a58c7e'], [-2, -1, 5, 3, '#6f5c52'], [-1, 0, 1, 1, '#f3efe8'], [1, 0, 1, 1, '#f3efe8'], [-7, -8 - q, 4, 1, D], [-8, -7 - q, 1, 4, D], [4, -8 - q, 4, 1, D], [8, -7 - q, 1, 4, D], [-6, -3, 3, 1, D], [-7, -2, 1, 4 + q, D], [4, -3, 3, 1, D], [7, -2, 1, 4 + q, D]].map(p => [p[0], p[1] - k, p[2], p[3], p[4]]);
   },
   gland(b) {
    const q = Math.round((b.a ?? 0) / 1.57) & 1;
@@ -1169,24 +812,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
     C.splice(C.findIndex(q => q[4] === '#f4f8fb'), 1);
    } else if (R > 7) C.push(P(0.6, '#d8b4c8', Math.round(R * 0.25)), P(2.7, '#a9cbb6', Math.round(R * 0.22)), P(4.4, '#e3d3a0'));
    return C;
-  },
-  ballon(b) {
-   const [A, B, C] = BALLONS[b.teinte ?? 0];
-   if (b.do === 'mou') return [[-7, -3, 12, 3, A], [-4, -5, 6, 2, B], [5, -2, 5, 2, C], [-9, -2, 3, 2, C]];
-   const g = b.do === 'fuse' ? 0.4 + 0.6 * Math.max(0, b.gaz) : b.gonfle ?? 1,
-    R = Math.round(15 * g),
-    wo = Math.sin(b.t * 14) * 0.12 * (b.w ?? 0),
-    out = [];
-   for (const q of disc(0, 0, R, A)) {
-    const y = -q[1],
-     c = y + q[3] / 2,
-     sh = Math.round(-(b.p ?? 0) * c * 0.5),
-     n = Math.round(q[2] * (1 + wo) / 2) * 2;
-    out.push([-n / 2 + sh, y - 1, n, q[3] + (c > R * 0.5 ? 1 : 0), A]);
-   }
-   const T = y => Math.round(-(b.p ?? 0) * y * 0.5);
-   out.push([T(-R * 0.4) - Math.round(R * 0.62), -Math.round(R * 0.72), Math.max(2, Math.round(R * 0.2)), Math.round(R * 0.5), B], [T(-R * 0.7) - Math.round(R * 0.45), -Math.round(R * 0.86), Math.max(2, Math.round(R * 0.3)), 2, B], [T(R * 0.6) - Math.round(R * 0.1), Math.round(R * 0.66), Math.round(R * 0.55), 2, C], [T(R) - 2, R + 1, 4, 2, C], [T(R) - 1, R + 3, 2, 1, C]);
-   return out;
   },
   avion(b) {
    if (b.do === 'pose' && Math.abs(b.a) < 0.05) return ART.avion;
@@ -1216,55 +841,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
     out.push([q[0] - 2, q[1], 5, 1, tone('#fff6dc', 0.7)], [q[0], q[1] - 2, 1, 5, tone('#fff6dc', 0.7)], [q[0] - 1, q[1] - 1, 3, 3, '#ffffff']);
    }
    return out;
-  },
-  astre(b) {
-   const a = b.pose ? 0.6 + 0.3 * Math.sin(b.t * 3) : 1;
-   return [[-10, -4, 20, 9, tone('#6b5d2c', a * 0.4)], [-5, -9, 10, 19, tone('#6b5d2c', a * 0.4)], [-1, -7, 2, 4, '#f1c75b'], [-7, -3, 14, 2, '#f1c75b'], [-4, -1, 8, 3, '#f1c75b'], [-5, 2, 4, 3, '#f1c75b'], [1, 2, 4, 3, '#f1c75b'], [-2, -4, 4, 5, '#fff6dc']];
-  },
-  migration(b) {
-   const out = [];
-   for (const q of b.B ?? []) {
-    const a = Math.min(1, (q.x - 4) / 46, (W - 4 - q.x) / 46) * 0.8;
-    if (a < 0.12) continue;
-    const c = tone('#a9a79f', a),
-     k = tone('#7f7d76', a),
-     X = Math.round((q.x - b.x) * 2),
-     Y = Math.round((b.y - q.y) * 2),
-     d = b.d,
-     R = (x, y, n, h, v) => out.push([X + (d > 0 ? x : -x - n), Y + y, n, h, v]),
-     u = q.g ? 0.15 : Math.sin(q.ph2),
-     l = Math.round(-u * 5);
-    R(-6, 0, 9, 2, c);
-    R(3, 0, 4, 1, k);
-    R(7, -1, 2, 2, k);
-    R(-8, 1, 2, 1, k);
-    if (l > 1) {
-     R(-3, 2, 4, l - 1, c);
-     R(-5, l + 1, 4, 1, k);
-    } else if (l < -1) {
-     R(-3, l + 1, 4, -l - 1, c);
-     R(-5, l, 4, 1, k);
-    } else R(-4, -1, 6, 1, k);
-   }
-   return out;
-  },
-  rapace(b) {
-   const a = Math.min(1, b.x / 60, (W - b.x) / 60) * 0.55;
-   if (a < 0.1) return [];
-   const c = tone('#8a837a', a),
-    k = tone('#6d675f', a),
-    p = Math.round((b.p ?? 0) * 2);
-   return [[-7, -2, 15, 4, c], [8, -1, 4, 3, k], [-13, -1, 7, 3, k], [-15, 0, 4, 1, k], [-5, -6 - p, 10, 4, c], [-8, -10 - p, 9, 4, c], [-11, -13 - p, 7, 3, k], [-14, -15 - p, 5, 2, k], [-5, 2 + p, 10, 4, c], [-8, 6 + p, 9, 4, c], [-11, 10 + p, 7, 3, k], [-14, 13 + p, 5, 2, k]];
-  },
-  grenouille(b) {
-   const D = b.air ? ART.saut : ART.grenouille[Math.sin(b.t * 5) > 0.4 && b.t % 6 > 3 ? 1 : 0];
-   if (!b.langue) return D;
-   const u = Math.sin(b.langue.t / 0.34 * Math.PI),
-    dx = Math.abs(b.langue.x - b.x) * 2 - 10,
-    dy = (b.langue.y - b.y) * 2 - 16,
-    T = [];
-   trait(10, -14, Math.round(10 + dx * u), Math.round(-14 - dy * u), 2, '#d9767a', T);
-   return [...D, ...T, [Math.round(10 + dx * u) - 1, Math.round(-14 - dy * u) - 1, 4, 4, '#f0a0a0']];
   },
   aigrette(b) {
    const a = Math.min(1, b.t * 2),
@@ -1325,52 +901,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
   plume(b) {
    return tourne('plume', b.a ?? 0).map(q => [q[0], q[1] - 2, q[2], q[3], q[4]]);
   },
-  chenille(b) {
-   const C = ['#8db55a', '#a5c96f'],
-    out = [];
-   if (b.do === 'boule') {
-    const t = b.t * 1.0 % 4 < 0.12 ? 1 : 0;
-    return ART.boule.map(q => [q[0] + t, ...q.slice(1)]);
-   }
-   if (b.do === 'cocon' || b.cocon) {
-    const g = b.file ?? 1,
-     h = Math.round(18 * g);
-    if (b.vide) return [...ART.cocon.filter(q => q[1] >= -15), [-3, -15, 5, 3, '#4d4433'], [-2, -12, 3, 4, '#4d4433'], [3, -17, 2, 3, '#c4b591'], [-6, -16, 2, 2, '#d9ccab']];
-    const t = b.bouge ? Math.round(Math.sin(b.t * 16)) : 0;
-    const top = -Math.round(23 * g);
-    return [...(g < 1 ? [[-3, -24, 5, 24, C[0]], [-3, -24, 5, 4, C[1]], [-2, -23, 1, 1, '#2f3a1c'], [1, -23, 1, 1, '#2f3a1c']] : []), ...ART.cocon.flatMap(q => {
-     const y = Math.max(q[1], top),
-      n = q[1] + q[3] - y;
-     return n > 0 ? [[q[0] + Math.round(t * -y / 23), y, q[2], n, q[4]]] : [];
-    }), ...(b.fente ? [[0 + t, -20, 1, 12, '#5b5140'], [1 + t, -17, 1, 6, '#5b5140']] : [])];
-   }
-   const l = (b.l ?? 16) * 2,
-    e = Math.sqrt(Math.max(0, 32 * 32 - l * l)) * 0.42,
-    n = 7;
-   for (let i = 0; i < n; i++) {
-    const u = i / (n - 1);
-    out.push([Math.round(u * l) - 2, Math.round(-Math.sin(u * Math.PI) * e) - 5, 6, 5, C[i % 2]]);
-   }
-   const X = Math.round(l);
-   out.push([X, -7 - (b.leve ? 4 : 0), 6, 6, '#c9a23f'], [X + 3, -5 - (b.leve ? 4 : 0), 1, 2, '#1b1f16'], [X + 4, -9 - (b.leve ? 4 : 0), 1, 2, '#6f9445'], [-1, -1, 1, 1, '#6f9445'], [X - 2, -1, 1, 1, '#6f9445']);
-   return out;
-  },
-  libellule(b) {
-   const q = (b.t * 30 | 0) % 2,
-    B = '#4fa3b8',
-    C = '#86cfe0',
-    A = tone('#cfe2ea', 0.55);
-   return [[-18, -3, 15, 2, B], [-18, -3, 3, 2, '#2f6f80'], [-10, -3, 3, 2, C], [-3, -5, 8, 5, B], [-2, -5, 5, 1, C], [5, -5, 5, 5, '#3d8799'], [7, -4, 2, 2, '#d9f0f5'], ...(b.do === 'perche' && b.calme ? [[-14, -8, 16, 2, A], [-11, -11, 13, 2, A]] : q ? [[-9, -14, 5, 10, A], [0, -15, 4, 11, A]] : [[-13, -8, 11, 2, A], [0, -9, 11, 2, A], [-10, 1, 8, 2, tone('#cfe2ea', 0.3)]]), [1, 0, 1, 2, '#2f6f80']];
-  },
-  ecureuil(b) {
-   const g = (x, y) => [[x - 4, y - 8, 9, 5, '#6b4d2e'], [x - 3, y - 9, 7, 1, '#83633f'], [x - 3, y - 3, 7, 6, '#b8823f'], [x - 2, y - 3, 2, 4, '#d9a861'], [x - 1, y + 3, 3, 1, '#8a5f2c']];
-   if (b.do === 'assis') {
-    const t = b.tic ? Math.round(Math.sin(b.t * 5) * 1.4) : 0,
-     m = b.croque ? (b.t * 12 | 0) & 1 : 0;
-    return [...ECU.queue.map(q => q[1] < -14 ? [q[0] + t, ...q.slice(1)] : q), ...ECU.assis, ...(b.porte ? g(12, -14 - (b.croque ? 5 : 0) + m) : []), ...(b.porte ? [[7, -15 - (b.croque ? 5 : 0), 5, 3, EC.r], [11, -15 - (b.croque ? 5 : 0), 2, 3, EC.n]] : [[6, -14, 5, 3, EC.r], [10, -13, 2, 2, EC.n]])];
-   }
-   return [...ECU.court[Math.sin((b.ph ?? 0) * TAU) > -0.2 ? 0 : 1], ...(b.porte ? g(25, -13) : [])];
-  },
   champignon(b) {
    const g = b.g ?? 1,
     h = Math.round(20 * g),
@@ -1383,15 +913,6 @@ export function fauna(w, { r, between, odds, one, W, H, nx, S, lines }) {
    out.push([-R, y - 4, R * 2, 4, C], [-R + 2, y - 7, R * 2 - 4, 3, C], [-R + 5, y - 10, R * 2 - 10, 3, C], [-Math.round(R * 0.4), y - 12, Math.round(R * 0.8), 2, E], [-R + 1, y, R * 2 - 2, 2, '#b8a98c']);
    if (g > 0.5) out.push([-R + 4, y - 6, 4, 3, '#f0e6d4'], [-1, y - 9, 5, 3, '#f0e6d4'], [R - 8, y - 5, 4, 2, '#f0e6d4']);
    return out;
-  },
-  papier(b) {
-   const q = Math.abs(Math.sin(b.t * 7 + b.ph)),
-    c = PAPIER[b.c];
-   return b.y === 0 ? [[-2, -1, 4, 1, c]] : q > 0.5 ? [[-2, -2, 4, 4, c]] : [[-2, 0, 4, 1, c]];
-  },
-  baie(b) {
-   const q = Math.round((b.a ?? 0) / 1.57) & 1;
-   return [[-4, -7, 8, 6, '#b8354a'], [-3, -8, 6, 8, '#b8354a'], [q ? -2 : 1, -6, 2, 2, '#ec8796'], [q ? 2 : -1, -10, 1, 3, '#5a7a3c']];
   }
  };
  const BACK = new Set(['etoile', 'migration', 'luciole', 'rapace', 'corde', 'champignon', 'pissenlit']);
