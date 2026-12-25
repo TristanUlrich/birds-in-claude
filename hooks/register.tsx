@@ -1,72 +1,26 @@
+import { CROSSING, scene } from './sky'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 import { BIRDS, type Bird } from './birds'
-import { birdSvg, type Mood } from './bird-svg'
+import type { Mood } from './life'
 import { DRAWN_IDS } from './drawn'
-import { segWidths } from './seg'
-import { decodePng, frameRects } from './png'
+import { segMin } from './seg'
+import { CARD, GROUND, LINE, LOW, MID, PICKED, TILE_H, WARM, nestSvg, aliveSvg, barsSvg, cornerSvg, heartSvg, speakerSvg, tickSvg, tileSvg, vivid, type Alive, type Manner } from './look'
+import { FLEDGE, FULL, HATCH, NEW, grow, nest as nestDots, type Brood } from './things'
+import { SWITCH_W, SWITCH_H } from './switch'
+import type { Bird as Round } from './boule'
 
-// The Boule birds (round, three-quarter, big eyes): one PNG sprite sheet a mood in assets/boule,
-// read here into the perch's runs (x.y.w.c a stretch of one colour) once a mood, a few kept.
-type Sprite = { W: number; H: number; pal: string[]; frames: string[]; seq: number[] }
-type BouleIndex = Record<string, Record<string, { w: number; h: number; n: number; seq: number[] }>>
-let bouleIndex: BouleIndex | null | undefined
-const bouleCache = new Map<string, Promise<Sprite | null>>()
-function boule($: EngineInterface, id: string, mood: string): Promise<Sprite | null> {
-  const key = `${id}-${mood}`
-  let got = bouleCache.get(key)
-  if (!got) {
-    got = (async () => {
-      if (bouleIndex === undefined) {
-        const text = await $.fs.read(`${$.plugin.root}/assets/boule/index.json`).catch(() => '')
-        bouleIndex = text ? JSON.parse(String(text)) as BouleIndex : null
-      }
-      const m = bouleIndex?.[id]?.[mood]
-      if (!m) return null
-      const r = await $.fs.read(`${$.plugin.root}/assets/boule/${key}.png`, { as: 'bytes' }).catch(() => null)
-      if (!r) return null
-      const bin = atob(r.base64), bytes = new Uint8Array(bin.length)
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-      const s = decodePng(bytes)
-      const col = Math.floor(s.w / m.w)
-      return { W: m.w, H: m.h, pal: s.pal, frames: Array.from({ length: m.n }, (_, f) => frameRects(s, col, f, m.w, m.h)), seq: m.seq }
-    })().catch(() => null)
-    if (bouleCache.size >= 6) bouleCache.delete(bouleCache.keys().next().value!)
-    bouleCache.set(key, got)
-  }
-  return got
+// The round birds (assets/birds.json): a few kilobytes of shapes each, drawn as they move (boule.ts).
+let roundBirds: Promise<Record<string, Round>> | undefined
+function round($: EngineInterface, id: string): Promise<Round | undefined> {
+  roundBirds ??= (async () => {
+    const text = await $.fs.read(`${$.plugin.root}/assets/birds.json`).catch(() => '')
+    const all = (text ? JSON.parse(String(text)) : {}) as Record<string, Round>
+    for (const k in all) all[k]!.id = k
+    return all
+  })()
+  return roundBirds.then(all => all[id])
 }
-
-// The hand-drawn bird when there is one, scaled to `px` screen points a pixel; else the old sprite.
-const drawnCache = new Map<string, string>()
-// A Boule bird drawn at px points an old pixel is drawn at px * BOULE_SCALE an own pixel: as wide on screen.
-const BOULE_SCALE = 0.7
-// The Boule bird still, first picture of the mood, as an SVG cut to the bird.
-async function bouleStill($: EngineInterface, id: string, mood: Mood, px: number): Promise<string | null> {
-  const d = await boule($, id, mood)
-  if (!d) return null
-  const rects = (d.frames[d.seq[0] ?? 0] ?? '').split(' ').filter(Boolean).map(r => r.split('.').map(Number))
-  if (!rects.length) return null
-  let x0 = d.W, y0 = d.H, x1 = 0, y1 = 0
-  for (const [x = 0, y = 0, w = 1, , h = 1] of rects) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h) }
-  const q = px * BOULE_SCALE, vw = x1 - x0, vh = y1 - y0
-  const body = rects.map(([x, y, w, c, h = 1]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${d.pal[c ?? 0]}"/>`).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(vw * q)}" height="${Math.round(vh * q)}" viewBox="${x0} ${y0} ${vw} ${vh}" shape-rendering="crispEdges">${body}</svg>`
-}
-const art = async ($: EngineInterface, id: string, mood: Mood, px: number, bg?: string) => {
-  const round = await bouleStill($, id, mood, px)
-  if (round) return round
-  if (!DRAWN_IDS.includes(id)) return birdSvg(id, mood, px, bg)
-  const key = `${id}-${mood}`
-  let svg = drawnCache.get(key)
-  if (svg === undefined) {
-    svg = String(await $.fs.read(`${$.plugin.root}/assets/drawn/${key}.svg`).catch(() => ''))
-    drawnCache.set(key, svg)
-  }
-  if (!svg) return birdSvg(id, mood, px, bg)
-  return svg.replace(/ width="(\d+)" height="(\d+)"/, (_, w, h) => ` width="${+w * px}" height="${+h * px}"`)
-}
-
 // One real bird per project. It sings a short phrase when Claude finishes, comes to
 // your window when Claude needs you, comes back once a minute later if you have not
 // answered, then lets you be. Nothing ever loops.
@@ -84,9 +38,15 @@ type Prefs = {
   quietHours: string
   quietInCalls: boolean
   showName: boolean
+  newBird: 'keep' | 'day' | 'session'
+  size: 'hidden' | 'small' | 'normal' | 'large'
+  pace: 'calm' | 'usual' | 'lively'
   space: Space
   movement: Movement
   notify: 'calls' | 'all' | 'none'
+  flights: 'never' | 'rare' | 'usual' | 'often'
+  surprises: 'never' | 'rare' | 'usual' | 'often'
+  lands: boolean; nest: boolean; visitors: boolean; seeds: boolean; signs: boolean; grows: boolean
 }
 
 // New projects get the gentlest birds first; the loud and strange ones are for choosing.
@@ -190,7 +150,14 @@ function readPrefs(options: Record<string, unknown>): Prefs {
     showName: options.show_name !== false,
     space: pick(options.space, ['moving', 'fixed', 'off'] as const, 'moving'),
     movement: pick(options.movement, ['subtle', 'natural', 'wide'] as const, 'natural'),
+    newBird: pick(options.new_bird, ['keep', 'day', 'session'] as const, 'keep'),
+    size: pick(options.size, ['hidden', 'small', 'normal', 'large'] as const, 'normal'),
+    pace: pick(options.pace, ['calm', 'usual', 'lively'] as const, 'usual'),
     notify: pick(options.notify, ['calls', 'all', 'none'] as const, 'all'),
+    flights: pick(options.flights, ['never', 'rare', 'usual', 'often'] as const, 'usual'),
+    surprises: pick(options.surprises, ['never', 'rare', 'usual', 'often'] as const, 'usual'),
+    lands: options.lands !== false, nest: options.nest !== false, visitors: options.visitors !== false,
+    seeds: options.seeds !== false, signs: options.signs !== false, grows: options.grows !== false,
   }
 }
 
@@ -256,7 +223,7 @@ async function projectRoot($: EngineInterface): Promise<string> {
 
 type Projects = Record<string, string>
 
-type Seat = { bird: string; root: string; at: number; status?: 'busy' | 'waiting' | 'idle'; topic?: string }
+type Seat = { bird: string; root: string; at: number; status?: 'busy' | 'waiting' | 'idle'; topic?: string; day?: string }
 type Seats = Record<string, Seat>
 const LIVE_MS = 12 * 3600_000 // a session not heard from for this long no longer holds its bird
 const KEEP_MS = 7 * 24 * 3600_000
@@ -265,6 +232,9 @@ const KEEP_MS = 7 * 24 * 3600_000
  * The bird of this session. Every open session has its own, so a song says which one
  * finished: the project's bird for the first session there, a free one for the others.
  */
+let turnover: Prefs['newBird'] = 'keep' // whether a session keeps its bird, as last read from the settings
+const dayOf = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` }
+async function favouritesOf($: EngineInterface): Promise<string[]> { return ((await $.store.get('favourites')) as string[] | undefined) ?? [] }
 async function projectBird($: EngineInterface): Promise<{ bird: Bird; root: string; isNew: boolean }> {
   const root = await projectRoot($)
   const sid = await $.session.id()
@@ -276,7 +246,8 @@ async function projectBird($: EngineInterface): Promise<{ bird: Bird; root: stri
     const now: number = await $.clock.now()
     // two live sessions on one bird (a race between versions): the lower id keeps it, the other picks again
     const clash = known && Object.entries(seats).some(([id, s]) => id !== sid && id < sid && s.bird === known.id && now - s.at < LIVE_MS)
-    if (known && !clash) return { bird: known, root, isNew: false }
+    const today = dayOf(now), stale = turnover === 'day' && !!known && mine?.day !== today
+    if (known && !clash && !stale) return { bird: known, root, isNew: false }
     const taken = new Set(Object.entries(seats).filter(([id, s]) => id !== sid && now - s.at < LIVE_MS).map(([, s]) => s.bird))
     const projects: Projects = ((await $.store.get('projects')) as Projects) ?? {}
     const own = byId(projects[root])
@@ -285,9 +256,14 @@ async function projectBird($: EngineInterface): Promise<{ bird: Bird; root: stri
     // shortcut: only the hand-drawn birds are handed out until every species is drawn
     const order = [...GENTLE_FIRST, ...BIRDS.map(b => b.id)].filter(id => !taken.has(id) && byId(id) && DRAWN_IDS.includes(id))
     const free = order.find(id => !others.has(id)) ?? order[0]
-    const chosen = own && !taken.has(own.id) ? own : byId(free) ?? DEFAULT
+    let chosen = own && !taken.has(own.id) ? own : byId(free) ?? DEFAULT
+    if (stale || (turnover !== 'keep' && !known)) { // another one, among the favourites if there are enough of them
+      const all = await favouritesOf($), liked = all.filter(id => !taken.has(id) && id !== (known ?? own)?.id && DRAWN_IDS.includes(id) && byId(id))
+      const any = all.length > 1 && liked.length ? liked : order.filter(id => id !== (known ?? own)?.id)
+      chosen = byId(any[Math.floor(Math.random() * any.length)]) ?? chosen
+    }
     const kept: Seats = Object.fromEntries(Object.entries(seats).filter(([, s]) => now - s.at < KEEP_MS))
-    const { isSet } = await $.store.set('sessions', { ...kept, [sid]: { bird: chosen.id, root, at: now } }, { ifVersion: read.version })
+    const { isSet } = await $.store.set('sessions', { ...kept, [sid]: { ...(stale ? mine : {}), bird: chosen.id, root, at: now, day: today } }, { ifVersion: read.version })
     if (!isSet) continue
     if (!own) await setProjectDefault($, root, chosen.id)
     return { bird: chosen, root, isNew: true }
@@ -341,11 +317,12 @@ async function setProjectDefault($: EngineInterface, root: string, id: string) {
 
 /** A bird picked by hand: this session takes it, and the project starts with it next time. */
 async function setProjectBird($: EngineInterface, root: string, id: string) {
+  const now: number = await $.clock.now()
   const sid = await $.session.id()
   for (let attempt = 0; attempt < 4; attempt++) {
     const read = await $.store.get('sessions', { isVersioned: true })
     const seats: Seats = (read.value as Seats) ?? {}
-    const { isSet } = await $.store.set('sessions', { ...seats, [sid]: { bird: id, root, at: await $.clock.now() } }, { ifVersion: read.version })
+    const { isSet } = await $.store.set('sessions', { ...seats, [sid]: { ...seats[sid], bird: id, root, at: now, day: dayOf(now) } }, { ifVersion: read.version })
     if (isSet) break
   }
   await setProjectDefault($, root, id)
@@ -551,14 +528,21 @@ async function voice($: EngineInterface, bird: Bird, kind: Kind, step: number, v
   const me: Voice = { bird: bird.id, from, until: from + seconds * 1000 }
   void $.store.set(`last_sung:${bird.id}`, { kind, n: i, at: from }).catch(() => {})
   if (shared) await joinChorus($, me)
+  const heard = tune = { bird: bird.id, key: asWav ? `${kind === 'call' ? 'call' : 'done'}-1` : `${kind}-${i}`, from, dur: seconds - (far ? FAR_TAIL_S : 0) }
+  void nudge($)
   const placed = !asWav && space !== 'off' && (await placedPlay($, bird, kind, asset, gain, far, signal))
   if (!placed && !signal.aborted) {
     try {
       await $.audio.play({ asset }, { gain: Math.min(4, gain), signal })
     } catch { /* no player here (a Linux or Windows terminal): stay silent */ }
   }
+  if (tune === heard) tune = undefined
   if (shared) await leaveChorus($, me)
 }
+
+// The take being heard from this session, so that the bird on the message box opens its beak on its notes.
+let tune: { bird: string; key: string; from: number; dur: number } | undefined
+const nudge = ($: EngineInterface) => update($, perch, p => ({ ...p, beat: p.beat + 1 })).catch(() => {})
 
 // The take this session is singing for an event; a new one cuts it.
 let singing: AbortController | undefined
@@ -573,6 +557,7 @@ async function sing($: EngineInterface, bird: Bird, kind: Kind, step: number, vo
 }
 
 function stopSinging() {
+  tune = undefined
   singing?.abort()
   singing = undefined
 }
@@ -599,7 +584,7 @@ async function playRadio($: EngineInterface, prefs: Prefs, minutes: number) {
   const stop = new AbortController()
   const until = (await $.clock.now()) + minutes * 60_000
   radio = { stop, until }
-  void showStatus($)
+  void showStatus($).catch(() => {})
   const { bird, root } = await projectBird($)
   const birds = await cast($, bird)
   try {
@@ -616,7 +601,7 @@ async function playRadio($: EngineInterface, prefs: Prefs, minutes: number) {
     }
   } finally {
     if (radio?.stop === stop) radio = undefined
-    void showStatus($)
+    void showStatus($).catch(() => {})
   }
 }
 
@@ -764,7 +749,6 @@ async function announce($: EngineInterface, prefs: Prefs, kind: Kind, what: stri
 
 // a cell of the desktop pane in points, guessed as for the perch
 const CW_PT = 8, CH_PT = 17
-const CALLING = '#f0a35e' // the warm word for a session that needs you
 const PANE = 'birds-in-claude'
 
 /** Seats this session's bird in the corner of the chat (the desktop app's widget). */
@@ -779,152 +763,112 @@ async function perchOpen($: EngineInterface, why = '') {
 // what each drawn choice (seg.ts) does when pressed, as last drawn
 const segPicks = new Map<string, (v: string) => unknown>()
 const tick = atom({ plugin: 'birds-in-claude', key: 'tick' } as const, 0)
+const stir = atom({ plugin: 'birds-in-claude', key: 'stir' } as const, { keys: 0, back: 0, n: 0, what: '', look: 0 })
+// What the bird on the message box has seen so far: keys typed, keys that took text away, the last event.
+// A burst of keys goes out as one change, at most nine a second.
+let stirred = { keys: 0, back: 0, n: 0, what: '', look: 0 }, stirAt = 0, stirWaits = false
+async function stirUp($: EngineInterface) {
+  if (stirWaits) return
+  stirWaits = true
+  const wait = 110 - (Date.now() - stirAt)
+  if (wait > 0) await $.clock.sleep(wait).catch(() => {})
+  stirWaits = false; stirAt = Date.now()
+  await update($, stir, () => ({ ...stirred })).catch(() => {})
+}
+async function birdSees($: EngineInterface, what: string) { stirred = { ...stirred, n: stirred.n + 1, what }; await stirUp($) }
+// The nest, one for all your sessions: each reply that Claude finishes brings a twig, then an egg, then a young bird.
+const nestOf = async ($: EngineInterface): Promise<Brood> => ((await $.store.get('nest').catch(() => undefined)) as Brood | undefined) ?? NEW
+async function nestGrows($: EngineInterface) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const had = await $.store.get('nest', { isVersioned: true })
+    const { next, what } = grow((had.value as Brood | undefined) ?? NEW, DRAWN_IDS)
+    if (!(await $.store.set('nest', next, { ifVersion: had.version })).isSet) continue
+    const who = byId(next.chick ?? '')
+    if (what === 'hatched' && who) await $.ui.toast(`The egg hatched: ${plainName(who)}`).catch(() => {})
+    return
+  }
+}
+// What the bird on the message box has around it: the nest, how full the conversation is, a session that waits.
+type Around = { nest?: { twigs: number; egg?: string; chick?: string; warm: number }; full: number; visit?: { id: string; bird: string; root: string; topic: string } }
+let around: Around = { full: 0 }, looked = false
+async function lookAround($: EngineInterface, prefs: Prefs) {
+  looked = true
+  const [n, use, seats, muted, sid, now] = await Promise.all([
+    prefs.nest ? nestOf($) : undefined, prefs.grows ? $.session.usage().catch(() => undefined) : undefined,
+    prefs.visitors ? $.store.get('sessions').then(s => (s as Seats | undefined) ?? {}, () => ({} as Seats)) : ({} as Seats), mutedProjects($), $.session.id(), $.clock.now(),
+  ])
+  const asks = Object.entries(seats).filter(([id, s]) => id !== sid && s.status === 'waiting' && now - s.at < 10 * 60_000 && !muted.includes(s.root) && byId(s.bird)).sort(([, a], [, b]) => b.at - a.at)
+  const [id, s] = asks.find(([k]) => k === around.visit?.id) ?? asks[0] ?? []
+  const next: Around = {
+    full: Math.round(Math.max(0, Math.min(1, ((use?.context.percent ?? 0) - 25) / 65)) * 10) / 10, // nothing shows before a quarter full
+    ...(n ? { nest: { twigs: n.twigs, warm: n.warm / (n.chick ? FLEDGE : HATCH), ...(n.egg ? { egg: await inkOf($, n.egg) } : {}), ...(n.chick ? { chick: await inkOf($, n.chick) } : {}) } } : {}),
+    ...(id && s ? { visit: { id, bird: s.bird, root: s.root, topic: s.topic ?? '' } } : {}),
+  }
+  if (JSON.stringify(next) === JSON.stringify(around)) return
+  around = next; stirred = { ...stirred, look: stirred.look + 1 }; await stirUp($)
+}
+const TOOLS: Record<string, string> = { Read: 'read', Grep: 'find', Glob: 'find', Edit: 'edit', Write: 'edit', NotebookEdit: 'edit', Bash: 'run', WebFetch: 'web', WebSearch: 'web', Agent: 'agent', Task: 'agent' }
 const perch = atom({ plugin: 'birds-in-claude', key: 'perch' } as const, { mood: 'idle' as Mood, beat: 0 })
+// The bird seen far off over the whole window while it is away from the message box (sky.ts): an experiment, off
+// unless asked for, since it takes the place of the window's own background.
+const sky = atom({ plugin: 'birds-in-claude', key: 'sky' } as const, { n: 0, flying: false, right: false })
+let skyOn = false, crossings = 0
+const openSky = async ($: EngineInterface) => { skyOn = true; return $.theme.set({ backdrop: { scene: 'sky', glass: { blur: 0, opacity: 0 } } }) }
+async function crossSky($: EngineInterface, right: boolean) {
+  const n = ++crossings
+  await update($, sky, () => ({ n, flying: true, right }))
+  await $.clock.sleep(CROSSING * 1000 + 300)
+  if (n === crossings) await update($, sky, () => ({ n, flying: false, right }))
+}
 /** What the perched bird does now; a new beat restarts its gesture. */
 async function perchMood($: EngineInterface, mood: Mood) {
   await update($, perch, p => ({ mood, beat: p.beat + 1 })).catch(() => {})
 }
 
+/** `hex` moved towards `to` by `k`, 0 to 1. */
+const blend = (hex: string, to: string, k: number) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + parseInt(to.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('')
 type Choice = readonly (readonly [string, string])[]
-/** The settings the panel shows, in the words of the settings file; the panel's pick wins. */
-// The bird's real takes, drawn from their sound (assets/waves, made by ecoute/directions/peaks.py).
-const wavesCache = new Map<string, Record<string, number[]>>()
-async function wavesOf($: EngineInterface, id: string): Promise<Record<string, number[]>> {
-  if (!wavesCache.has(id)) {
-    const text = await $.fs.read(`${$.plugin.root}/assets/waves/${id}.json`).catch(() => '')
-    wavesCache.set(id, text ? JSON.parse(String(text)) : {})
-  }
-  return wavesCache.get(id)!
-}
-/** The drawing cut to the columns the bird uses in any frame (the canvas has room for hops). */
-const leftCache = new Map<string, number>()
-/** The first pose of an animated drawing alone: no style, one group, for small tiles. */
-export function still(svg: string): string {
-  const head = /^<svg[^>]*>/.exec(svg)?.[0]
-  const first = /<g class="[^"]*">([\s\S]*?)<\/g>/.exec(svg)?.[1]
-  return head && first !== undefined ? `${head}${first}</svg>` : svg
-}
-async function trimmed($: EngineInterface, id: string, svg: string): Promise<string> {
-  if (!leftCache.has(id)) {
-    let min = 0
-    const text = await $.fs.read(`${$.plugin.root}/assets/perch/${id}-idle.json`).catch(() => '')
-    if (text) {
-      const d = JSON.parse(String(text)) as { frames: string[] }
-      min = Math.min(...d.frames.flatMap(f => f.split(' ').filter(Boolean).map(r => Number(r.split('.')[0]))))
-    }
-    leftCache.set(id, Number.isFinite(min) ? min : 0)
-  }
-  const left = leftCache.get(id)!
-  if (!left) return svg
-  return svg.replace(/ width="(\d+)" height="(\d+)" viewBox="0 0 (\d+) (\d+)"/, (_, w, h, vw, vh) =>
-    ` width="${Math.round(+w * (+vw - left) / +vw)}" height="${h}" viewBox="${left} 0 ${+vw - left} ${vh}"`)
-}
+// the birds by what they sound like
+const FLOCKS: Choice = [['classic', 'Classics'], ['ambient', 'Singers'], ['eerie', 'Dusk'], ['wild', 'Exotic']]
+/** The name people use: without the 'Common' or 'Eurasian' that nobody says. */
+const plainName = (b: Bird) => b.name.replace(/ \(.*/, '').replace(/^(Common|Eurasian|European|Northern|Southern|Laughing|Superb) (?=\w)/, '').replace(/^\w/, c => c.toUpperCase())
+const STATUS: Record<string, string> = { LC: 'Least concern', NT: 'Near threatened', VU: 'Vulnerable', EN: 'Endangered' }
+const seedOf = (t: string) => { let n = 7; for (let i = 0; i < t.length; i++) n = (n * 31 + t.charCodeAt(i)) >>> 0; return n }
 
-// The bird's real takes as sonograms (assets/sono, made by ecoute/directions/sono.py): 48 rows of
-// 240 digits 0 to 7 per take, the top row the highest pitch.
-const SONO_W = 960 // wider than any pane: the Svg shrinks it to its slot
-const sonoCache = new Map<string, Record<string, string[]>>()
-async function sonoOf($: EngineInterface, id: string): Promise<Record<string, string[]>> {
-  if (!sonoCache.has(id)) {
-    const text = await $.fs.read(`${$.plugin.root}/assets/sono/${id}.json`).catch(() => '')
-    sonoCache.set(id, text ? JSON.parse(String(text)) : {})
-  }
-  return sonoCache.get(id)!
+// What the panel reads from the mod's own files, once each.
+type Article = { order: string; family: string; lead: string; sections: [string, string][] }
+type About = { len?: string; span?: string; mass?: string; where: string; eats: string; note: string; status: string; wiki: string; photo?: { by: string; lic: string; page: string; side: number } }
+const fileJson = <T,>($: EngineInterface, name: string): Promise<Record<string, T>> => $.fs.read(`${$.plugin.root}/assets/${name}`).then(t => t ? JSON.parse(String(t)) as Record<string, T> : {}, () => ({}))
+let aliveAll: Promise<Record<string, Alive>> | undefined, factsAll: Promise<Record<string, About>> | undefined
+function aliveOf($: EngineInterface) { return aliveAll ??= fileJson<Alive>($, 'alive.json') }
+let articlesAll: Promise<Record<string, Article>> | undefined
+function articlesOf($: EngineInterface) { return articlesAll ??= fileJson<Article>($, 'articles.json') }
+function factsOf($: EngineInterface) { return factsAll ??= fileJson<About>($, 'about.json') }
+const photos = new Map<string, string>() // the last few seen, as the app wants them
+async function photoOf($: EngineInterface, id: string): Promise<string | undefined> {
+  const had = photos.get(id)
+  if (had) return had
+  const got = await $.fs.read(`${$.plugin.root}/assets/photos/${id}.png`, { as: 'bytes' }).then(f => f.base64 || undefined, () => undefined)
+  if (got) { if (photos.size > 5) photos.delete(photos.keys().next().value!); photos.set(id, got) }
+  return got
 }
-/** The pitch range the bird uses across all its takes, so its notes fill the strip. */
-export function bandOf(takes: Record<string, string[]>): [number, number] {
-  const all = Object.values(takes), F = all[0]?.length ?? 1
-  const used = Array.from({ length: F }, (_, r) => all.reduce((n, t) => n + [...(t[r] ?? '')].filter(c => c >= '4').length, 0))
-  const total = used.reduce((a, b) => a + b, 0) || 1
-  let r0 = 0, r1 = F - 1, acc = 0
-  while (r0 < F - 1 && (acc += used[r0]!) < total * 0.04) r0++
-  acc = 0
-  while (r1 > r0 && (acc += used[r1]!) < total * 0.04) r1--
-  return [Math.max(0, r0 - 2), Math.min(F - 1, r1 + 2)]
-}
-/** Time left to right, pitch bottom to top, rows merged to fit; silent ends trimmed. */
-// `play`: the take is sounding, `at` seconds in, of `dur`: the part still to come is dimmed and a
-// playhead crosses the picture by CSS, so it moves with no redraw of ours.
-// The picture without its playhead is the same at every redraw: kept, so a redraw costs no drawing.
-const sonoMemo = new WeakMap<string[], Map<string, string>>() // per take: its rows are cached in sonoCache, so the same array
-export function sonoSvg(all: string[], band: [number, number], w: number, h: number, ink: string, wanted: number, play?: { at: number; dur: number }): string {
-  if (play) return sonoDraw(all, band, w, h, ink, wanted, play)
-  let m = sonoMemo.get(all)
-  if (!m) sonoMemo.set(all, m = new Map())
-  const k = `${band}|${w}|${h}|${ink}|${wanted}`
-  let v = m.get(k)
-  if (v === undefined) m.set(k, v = sonoDraw(all, band, w, h, ink, wanted))
-  return v
-}
-function sonoDraw(all: string[], [r0, r1]: [number, number], w: number, h: number, ink: string, wanted: number, play?: { at: number; dur: number }): string {
-  const rows = all.slice(r0, r1 + 1), R = Math.max(1, Math.min(wanted, rows.length)), k = rows.length / R, T = rows[0]?.length ?? 0
-  const loud = (x: number) => rows.some(r => r[x]! > '2') // the same gate as the drawing below
-  let a = 0, z = T - 1
-  while (a < z && !loud(a)) a++
-  while (z > a && !loud(z)) z--
-  a = Math.max(0, a - 1); z = Math.min(T - 1, z + 1)
-  // whole pixels per cell, so nothing blurs; columns merged when the strip is narrower than the take
-  const span = z - a + 1, merge = Math.max(1, Math.ceil(span / w)), cols = Math.ceil(span / merge)
-  const steps = [0, 0, 0, 0.3, 0.48, 0.66, 0.84, 1]
-  const X = (c: number) => Math.round(c * w / cols), Y = (r: number) => Math.round(r * h / R)
-  let out = ''
-  for (let r = 0; r < R; r++) {
-    const level = (c: number) => {
-      let v = 0
-      for (let j = Math.floor(r * k); j < Math.floor((r + 1) * k); j++) for (let x = a + c * merge; x < Math.min(z + 1, a + (c + 1) * merge); x++) v = Math.max(v, Number(rows[j]![x]))
-      return v >= 3 ? v : 0
-    }
-    // one rect per run of a level, so a long take stays under the 131072 characters an Svg may hold
-    for (let c = 0; c < cols;) {
-      const v = level(c)
-      let e = c + 1
-      while (e < cols && level(e) === v) e++
-      if (v) out += `<rect x="${X(c)}" y="${Y(r)}" width="${X(e) - X(c)}" height="${Y(r + 1) - Y(r)}" fill-opacity="${steps[v]}"/>`
-      c = e
-    }
-  }
-  let head = '', style = ''
-  if (play && T) {
-    const W = Math.round(w), t0 = (a / T) * play.dur, t1 = ((z + 1) / T) * play.dur
-    // the style first, as in the birds' own drawings, which the app animates
-    style = `<style>.ph{animation:ph ${Math.max(0.1, t1 - t0).toFixed(2)}s linear ${(t0 - play.at).toFixed(2)}s both}@keyframes ph{from{transform:translateX(0px)}to{transform:translateX(${W}px)}}</style>`
-    head = `<g class="ph"><rect width="${W}" height="${h}" fill="#212120" fill-opacity=".62"/><rect width="2" height="${h}" fill="#f4f4f1"/></g>`
-  }
-  // drawn wide and stretched to whatever the slot gives (Tristan, 17/12: the waves stopped short of the card)
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w)}" height="${h}" viewBox="0 0 ${Math.round(w)} ${h}" preserveAspectRatio="none" fill="${ink}" shape-rendering="crispEdges">${style}${out}${head}</svg>`
-}
+const stateWord = (st?: string) => st === 'waiting' ? 'Needs you' : st === 'busy' ? 'Working' : st === 'idle' ? 'Done' : 'Open'
 
+let songsAll: Promise<Record<string, Record<string, string>>> | undefined
+/** How loud each take of a bird is along its length, for its wave and for its beak. */
+async function songsOf($: EngineInterface, id: string): Promise<Record<string, string>> { return (await (songsAll ??= fileJson<Record<string, string>>($, 'songs.json')))[id] ?? {} }
 /** The bird's own main colour, light enough to read on a dark pane. */
+let inksAll: Promise<Record<string, string>> | undefined // made by the workshop with stillOf
 const inkCache = new Map<string, string>()
 // the black birds have no light colour of their own: their sheen, or the blackbird's beak
 const DARK_INK: Record<string, string> = { blackbird: '#e8b020', 'carrion-crow': '#8d9ad0', magpie: '#78aec4' }
 async function inkOf($: EngineInterface, id: string): Promise<string> {
   if (DARK_INK[id]) return DARK_INK[id]!
   if (inkCache.has(id)) return inkCache.get(id)!
-  let ink = '#c8b48f'
-  const text = await $.fs.read(`${$.plugin.root}/assets/perch/${id}-idle.json`).catch(() => '')
-  if (text) {
-    const d = JSON.parse(String(text)) as { pal: string[]; frames: string[] }
-    const area = new Map<number, number>()
-    for (const r of (d.frames[0] ?? '').split(' ')) { const [, , w, c] = r.split('.').map(Number); area.set(c!, (area.get(c!) ?? 0) + w!) }
-    const light = (hex: string) => { const n = parseInt(hex.slice(1, 7), 16); return (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255 }
-    const best = [...area].filter(([c]) => /^#[0-9a-f]{6}/i.test(d.pal[c] ?? '') && light(d.pal[c]!) > 0.4).sort((x, y) => y[1] - x[1])[0]
-    if (best) ink = d.pal[best[0]]!.slice(0, 7)
-  }
+  const ink = (await (inksAll ??= fileJson<string>($, 'inks.json')))[id] ?? '#c8b48f'
   inkCache.set(id, ink)
   return ink
 }
-/** Bars, square like the bird's pixels; height follows loudness (square root, so quiet notes show). */
-export function waveSvg(peaks: number[], width: number, height: number, ink: string): string {
-  const n = peaks.length, step = width / n, bar = Math.max(1, Math.floor(step * 0.6))
-  const rects = peaks.map((p, i) => {
-    const h = Math.round(Math.sqrt(p / 9) * height)
-    if (h < 1) return ''
-    return `<rect x="${Math.round(i * step)}" y="${Math.round((height - h) / 2)}" width="${bar}" height="${h}"/>`
-  }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(width)}" height="${height}" viewBox="0 0 ${Math.round(width)} ${height}" fill="${ink}" shape-rendering="crispEdges">${rects}</svg>`
-}
-/** One take, chosen by the person, at their volume. */
 // Timings, shown only in the test bench session (the mod's own folder), to find what makes the pane slow.
 const probe = { on: false, msgAt: 0, wait: 0, ipc: 0, draw: 0, renders: 0, msgs: 0, log: [] as string[] }
 const note = (w: string) => { probe.log.push(w); if (probe.log.length > 8) probe.log.shift() }
@@ -932,7 +876,10 @@ const note = (w: string) => { probe.log.push(w); if (probe.log.length > 8) probe
 // The take the person is listening to from the panel, if any: the panel draws its playhead and a
 // stop sign, and the bird on the message box sings along.
 let listening: { bird: string; key: string; from: number; dur: number; ctl: AbortController } | undefined
-async function playTake($: EngineInterface, bird: Bird, kind: Kind, i: number, volume: number) {
+/** One take, chosen by the person, at their volume. */
+async function playTake($: EngineInterface, bird: Bird, kind: Kind, i: number, volume: number, own = true) {
+  // `own`: this session's bird, which sings along on the message box; another one is only being tried
+  const show = (m: Mood) => own ? perchMood($, m) : update($, tick, n => n + 1).then(() => {}, () => {})
   const key = `${kind}-${i}`
   const now = await $.clock.now()
   // In the app one click can arrive twice (the button is drawn anew under the pointer as it turns
@@ -943,12 +890,13 @@ async function playTake($: EngineInterface, bird: Bird, kind: Kind, i: number, v
   listening = undefined
   stopSinging()
   // a second press stops it; the perch's change redraws the pane (it reads the perch), once
-  if (again) { note('stop'); await perchMood($, 'idle'); return }
+  if (again) { note('stop'); await show('idle'); return }
   note(`play ${key}`)
   const me = { bird: bird.id, key, from: now, dur: bird[kind][i - 1] ?? 5, ctl: new AbortController() }
   listening = me
+  tune = own ? { bird: bird.id, key, from: now, dur: me.dur } : undefined
   await $.store.set(`last_sung:${bird.id}`, { kind, n: i, at: now }).catch(() => {})
-  await perchMood($, kind === 'call' ? 'call' : 'sing') // redraws the pane too, once
+  await show(kind === 'call' ? 'call' : 'sing') // redraws the pane too, once
   // the player may answer before the sound ends, so the take's length is counted here; the panel's
   // play button counts too and posts { ended } (see endTake), whichever comes first ends it
   void $.clock.sleep(Math.round(me.dur * 1000) + 150, { signal: me.ctl.signal })
@@ -960,24 +908,34 @@ async function endTake($: EngineInterface, key: string) {
   if (!listening || listening.key !== key) return
   if ((await $.clock.now()) < listening.from + listening.dur * 1000 - 300) { note('early'); return } // too early: not this take's end
   note('end')
-  listening = undefined
+  listening = tune = undefined
   await perchMood($, 'idle')
 }
 
+// settings that are a plain yes or no: a switch, the first of their two options being yes
+const YES_NO = new Set(['when_helper', 'quiet_in_calls', 'quiet_in_focus', 'show_name', 'lands', 'nest', 'visitors', 'seeds', 'signs', 'grows'])
 const ROWS: readonly (readonly [string, string, Choice])[] = [
-  ['when_done', 'Claude is done', [['forest', 'Until you\'re back'], ['phrase', 'A phrase'], ['visit', 'A visit'], ['silent', 'Nothing']]],
-  ['when_helper', 'A helper is done', [['call', 'A call'], ['silent', 'Nothing']]],
-  ['when_waiting', 'Claude needs you', [['call', 'Calls twice'], ['once', 'Once'], ['silent', 'Nothing']]],
-  ['min_turn', 'Only after', [['0', 'Any turn'], ['10', '10 s'], ['20', '20 s'], ['45', '45 s'], ['90', '90 s']]],
-  ['in_front', 'Claude in front', [['softer', 'Further'], ['silent', 'Silent'], ['same', 'Same']]],
-  ['volume', 'Volume', [['20', '20'], ['40', '40'], ['60', '60'], ['80', '80'], ['100', '100']]],
-  ['presence', 'Distance', [['desk', 'Desk'], ['window', 'Window'], ['garden', 'Garden']]],
-  ['motion', 'Movement', [['wide', 'Wide'], ['natural', 'Natural'], ['subtle', 'Subtle'], ['fixed', 'Still'], ['off', 'Centred']]],
-  ['quiet_hours', 'Quiet hours', [['', 'None'], ['12-14', '12 to 14'], ['20-8', '20 to 8'], ['22-7', '22 to 7']]],
-  ['quiet_in_calls', 'During calls', [['true', 'Wait'], ['false', 'Sing']]],
-  ['quiet_in_focus', 'During Focus', [['true', 'Wait'], ['false', 'Sing']]],
-  ['notify', 'Notifications', [['all', 'Always'], ['calls', 'Needs you'], ['none', 'Never']]],
-  ['show_name', 'Line in the bar', [['true', 'Shown'], ['false', 'Hidden']]],
+  ['when_done', 'Claude is done', [['phrase', 'Song'], ['visit', 'Long'], ['forest', 'Repeat'], ['silent', 'Off']]],
+  ['when_helper', 'A subagent is done', [['call', 'A call'], ['silent', 'Nothing']]],
+  ['when_waiting', 'Claude needs you', [['call', 'Twice'], ['once', 'Once'], ['silent', 'Off']]],
+  ['in_front', 'While Claude is in front', [['same', 'Same'], ['softer', 'Softer'], ['silent', 'Off']]],
+  ['presence', 'Distance', [['desk', 'Near'], ['window', 'Window'], ['garden', 'Far']]],
+  ['motion', 'Movement in stereo', [['wide', 'Wide'], ['natural', 'Natural'], ['subtle', 'Subtle'], ['fixed', 'Fixed'], ['off', 'Off']]],
+  ['quiet_in_calls', 'Quiet during calls', [['true', 'Wait'], ['false', 'Sing']]],
+  ['quiet_in_focus', 'Quiet in Focus', [['true', 'Wait'], ['false', 'Sing']]],
+  ['size', 'Size', [['hidden', 'Hidden'], ['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']]],
+  ['pace', 'Liveliness', [['calm', 'Calm'], ['usual', 'Usual'], ['lively', 'Lively']]],
+  ['flights', 'Flies about', [['never', 'Never'], ['rare', 'Rarely'], ['usual', 'Usual'], ['often', 'Often']]],
+  ['surprises', 'Surprises and weather', [['never', 'Never'], ['rare', 'Rarely'], ['usual', 'Usual'], ['often', 'Often']]],
+  ['lands', 'Lands on messages', [['true', 'On'], ['false', 'Off']]],
+  ['nest', 'Builds a nest', [['true', 'On'], ['false', 'Off']]],
+  ['visitors', 'Visits from waiting sessions', [['true', 'On'], ['false', 'Off']]],
+  ['seeds', 'Seeds after long tasks', [['true', 'On'], ['false', 'Off']]],
+  ['signs', 'Hearts and notes', [['true', 'On'], ['false', 'Off']]],
+  ['grows', 'Gets rounder as the context fills', [['true', 'On'], ['false', 'Off']]],
+  ['new_bird', 'New bird', [['keep', 'Never'], ['day', 'Every day'], ['session', 'Every session']]],
+  ['notify', 'Notifications', [['all', 'All'], ['calls', 'Needs you'], ['none', 'Off']]],
+  ['show_name', 'Bird name in status bar', [['true', 'Shown'], ['false', 'Hidden']]],
 ]
 
 type Overrides = Record<string, unknown>
@@ -995,6 +953,7 @@ async function refreshPrefs($: EngineInterface, prefs: Prefs, options: Record<st
   Object.assign(prefs, readPrefs(merged))
   space = prefs.space
   movement = prefs.movement
+  turnover = prefs.newBird
 }
 
 /** What a row shows now, as the settings file or the panel spells it. */
@@ -1008,19 +967,21 @@ function current(prefs: Prefs, key: string): string {
     case 'motion': return prefs.space === 'moving' ? prefs.movement : prefs.space
     case 'in_front': return prefs.inFront
     case 'notify': return prefs.notify
+    case 'new_bird': return prefs.newBird
+    case 'size': return prefs.size
+    case 'pace': return prefs.pace
     case 'quiet_in_calls': return String(prefs.quietInCalls)
     case 'quiet_in_focus': return String(prefs.quietInFocus)
     case 'min_turn': return String(Math.round(prefs.minTurnMs / 1000))
     case 'quiet_hours': return prefs.quietHours.replace(/\s/g, '')
     case 'show_name': return String(prefs.showName)
+    case 'flights': return prefs.flights
+    case 'surprises': return prefs.surprises
+    case 'lands': case 'nest': case 'visitors': case 'seeds': case 'signs': case 'grows': return String(prefs[key])
     default: return ''
   }
 }
 
-function heldLine(): string | undefined {
-  if (!held) return undefined
-  return held.kind === 'call' ? 'a call is waiting for the microphone to be free' : 'a song is kept for when the microphone is free'
-}
 
 // ---------- the mod ----------
 
@@ -1036,16 +997,21 @@ export const register: Register = (on, options) => {
   let paneKind: Kind = 'done' // which of its sounds the panel lists
   let paneCols = 0
   let forest: AbortController | undefined // 'Until you're back': the bird sings now and then while the session waits on you
-  let paneOffset = 0 // the pane's first row shown, as the person left it
-  let holdScroll: { offset: number; until: number } | undefined
-  let editSeat: string | undefined // the session row opened for editing in the panel
+  let target: string | undefined // the session whose bird is on the panel's stage; none: this one
+  let family: Bird['cat'] | 'liked' | undefined // the family of birds listed; none: the shown bird's own
+  let open_ = '' // the bird whose whole article is open
+  let wanted = '', fieldNo = 0 // what is typed in the search, and a number that empties the field
+  let radioFor = 20 // minutes asked of the radio
+  let stageBird: Bird | undefined // who stands on the stage, as last drawn
+  let seedAt = 0 // when the last seed fell
   let skipNextDone = false // the person stopped the turn, or an error already called them
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'bird', description: "This project's bird: hear it, change it, list them all", argumentHint: '[list | play | random | radio | off | on | <name>]', immediate: true })
+    await $.command.register({ name: 'bird', description: "This project's bird: hear it, change it, list them all", argumentHint: '[list | play | seed | fly | random | radio | off | on | <name>]', immediate: true })
     await $.command.register({ name: 'hush', description: 'Hush every bird for an hour (or /hush 20m, /hush 2h, /hush off)', argumentHint: '[duration | off]', immediate: true })
     await refreshPrefs($, prefs, opts).catch(() => {})
     await forgetUndrawn($).catch(() => {})
+    if (await $.store.get('sky').catch(() => false)) await openSky($).catch(() => {})
     await showStatus($)
     // Test bench: a session opened in the mod's own folder shows the panel at once, so it can be looked at.
     const here = String(await $.session.root().catch(() => ''))
@@ -1054,41 +1020,49 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // The bird standing on the top edge of the message box, small; a click on it opens the panel.
-  const perchData = new Map<string, unknown>()
+  // The bird on the top edge of the message box: it lives there, follows your keys, and can be thrown about.
+  // Who stands there is asked again at most once a second: a key must not cost four trips to the app.
+  let standing: { at: number; bird: Bird; asleep: boolean } | undefined
+  on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
+    if (e.surface !== 'desktop' || e.props.plugin !== 'birds-in-claude') return next(e)
+    const { Svg } = $.ui.resolve(e), s = await read($, sky)
+    const shape = s.flying ? await round($, (await projectBird($)).bird.id) : undefined
+    return <Svg source={scene(shape, s.flying ? s.n : 0, s.right)} alt="A bird crossing the window" isInteractive />
+  })
+  on('prompt.edit', ($, e, next) => {
+    stirred = { ...stirred, keys: stirred.keys + 1, back: stirred.back + (e.inputText ? 0 : 1) }
+    void stirUp($)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'desktop') return next(e)
+    if (e.surface !== 'desktop' || prefs.size === 'hidden') return next(e)
     const { Box, Client } = $.ui.resolve(e)
-    const { bird, root } = await projectBird($)
-    const asleep = (await mutedProjects($)).includes(root) || (await hushedUntil($)) > 0
-    const p = await read($, perch)
-    const mood: Mood = asleep ? 'sleep' : e.props.isWorking ? 'work' : p.mood
-    // the Boule bird: drawn at about 75 pixels, 1 point a pixel: the bird as big on screen as the old one
-    const round = await boule($, bird.id, mood)
-    if (round) {
-      const PX = 1, CW = 8, CH = 17
-      return (
-        <Box width={0}>
-          <Box position="absolute" anchor="above" right={4}>
-            <Client key="perch" module="./perch.ts" props={{ ...round, px: PX, cw: CW, ch: CH }} width={(round.W * PX) / CW} height={(round.H * PX) / CH} />
-          </Box>
-        </Box>
-      )
+    const [p, s] = await Promise.all([read($, perch), read($, stir)])
+    if (!standing || Date.now() - standing.at > 1000) {
+      const { bird, root } = await projectBird($)
+      const [mutedNow, hush] = await Promise.all([mutedProjects($), hushedUntil($)])
+      standing = { at: Date.now(), bird, asleep: mutedNow.includes(root) || hush > 0 }
     }
-    if (!DRAWN_IDS.includes(bird.id)) return next(e)
-    const key = `${bird.id}-${mood}`
-    if (!perchData.has(key)) {
-      const text = await $.fs.read(`${$.plugin.root}/assets/perch/${key}.json`).catch(() => '')
-      if (!text) return next(e)
-      perchData.set(key, JSON.parse(String(text)))
-    }
-    const d = perchData.get(key) as { W: number; H: number }
-    // shortcut: a cell's size in points is guessed (8 by 17); measure it in the app if the bird looks stretched
-    const PX = 1.5, CW = 8, CH = 17
+    const { bird, asleep } = standing, shape = await round($, bird.id)
+    if (!shape) return next(e)
+    // Kept quiet, it says nothing but stays awake: it only naps when nobody has been around for long (life.ts).
+    const mood: Mood = p.mood === 'idle' && e.props.isWorking ? 'work' : asleep && (p.mood === 'sing' || p.mood === 'call') ? 'idle' : p.mood
+    // This place counts in cells of the app's code face, 13 points: 7.8 by 16. Half a point a pixel is one Retina pixel.
+    // The bird has the whole width of the chat and all the height the app gives (fourteen rows). The region reaches
+    // past the message box on its right, over the empty margin; the margin on the left is about as wide.
+    const CW = 7.8, CH = 16, side = Math.max(0, Math.floor(e.props.maxColumns ?? 0)), W = Math.max(120, Math.floor(e.props.floatColumns) * CW), H = Math.max(64, Math.min(14, e.props.floatRows) * CH - 4)
+    const edge = side * CW + 10
+    const heard = tune?.bird === bird.id && Date.now() < tune.from + tune.dur * 1000 ? tune : undefined
+    const loud = heard ? (await songsOf($, bird.id))[heard.key] : undefined, song = heard && loud ? { e: loud, from: heard.from, dur: heard.dur } : undefined
+    if (!looked) void lookAround($, prefs).catch(() => { looked = false })
+    const guest = around.visit ? await round($, around.visit.bird) : undefined
+    const u = prefs.size === 'small' ? 0.66 : prefs.size === 'large' ? 1.02 : 0.84, vim = prefs.pace === 'calm' ? 2.6 : prefs.pace === 'lively' ? 0.35 : 1
+    const live = { bird: shape, mood, u, vim, surprises: { never: 0, rare: 0.4, usual: 1, often: 2.5 }[prefs.surprises], ...(song ? { song } : {}), px: 0.5, cw: CW, ch: CH, W, H, home: W - edge - 60, edge, free: true, keys: s.keys, back: s.back, ev: { n: s.n, what: s.what }, full: prefs.grows ? around.full : 0, sky: skyOn ? CROSSING : 0, signs: prefs.signs, land: prefs.lands, trips: { never: 0, rare: 0.3, usual: 1, often: 2.5 }[prefs.flights], ...(prefs.nest && around.nest ? { nest: around.nest } : {}), ...(guest && around.visit ? { visit: { bird: guest, id: around.visit.id } } : {}) }
     return (
       <Box width={0}>
-        <Box position="absolute" anchor="above" right={4}>
-          <Client key="perch" module="./perch.ts" props={{ ...d, px: PX, cw: CW, ch: CH }} width={(d.W * PX) / CW} height={(d.H * PX) / CH} />
+        <Box position="absolute" anchor="above" right={-side}>
+          {W - 2 * edge >= 320 && H >= 150 ? <Client key="perch" module="./wild.ts" props={live} width={W / CW} height={H / CH} /> : <Client key="perch" module="./perch.ts" props={live} width={W / CW} height={H / CH} />}
         </Box>
       </Box>
     )
@@ -1097,8 +1071,9 @@ export const register: Register = (on, options) => {
     probe.msgAt = Date.now(); probe.msgs++
     note(`${String(e.module).split('/').pop()}:${JSON.stringify(e.data)}`)
     const data = e.data as { open?: unknown } | undefined
+    const fromBird = /(perch|wild)\.ts$/.test(e.module)
     const seg = e.data as { seg?: unknown; value?: unknown } | undefined
-    if (e.module.endsWith('seg.ts') && typeof seg?.seg === 'string' && typeof seg.value === 'string') {
+    if (/(seg|slider|switch)\.ts$/.test(e.module) && typeof seg?.seg === 'string' && typeof seg.value === 'string') {
       await segPicks.get(seg.seg)?.(seg.value)
       return {}
     }
@@ -1113,14 +1088,30 @@ export const register: Register = (on, options) => {
     }
     if (e.module.endsWith('play.ts') && typeof play === 'string') {
       const [kind, n] = play.split('-')
-      const { bird } = await projectBird($)
+      const { bird: own } = await projectBird($), bird = stageBird ?? own
       if ((kind === 'done' || kind === 'call' || kind === 'visit') && Number(n) >= 1) {
-        await playTake($, bird, kind, Number(n), prefs.volume)
+        await playTake($, bird, kind, Number(n), prefs.volume, bird.id === own.id)
       }
       return {}
     }
-    if (e.module.endsWith('perch.ts') && data?.open === true) {
-      await $.ui.open({ id: PANE, title: 'Birds in Claude', focus: true })
+    if (fromBird && (e.data as { hello?: unknown } | undefined)?.hello === true) {
+      const { bird: own } = await projectBird($), bird = stageBird ?? own
+      await playTake($, bird, bird.call.length ? 'call' : 'done', 1, prefs.volume, bird.id === own.id)
+      return {}
+    }
+    if (fromBird && (e.data as { look?: unknown } | undefined)?.look === true) { await lookAround($, prefs); return {} }
+    if (fromBird && (e.data as { news?: unknown } | undefined)?.news === 'fed') { // a seed eaten also feeds the young one in the nest
+      if ((await nestOf($)).chick) { await nestGrows($); await lookAround($, prefs) }
+      return {}
+    }
+    if (fromBird && typeof (e.data as { who?: unknown } | undefined)?.who === 'string') {
+      const v = around.visit
+      if (v) await $.ui.toast(`${plainName(byId(v.bird)!)}: ${projectName(v.root)} needs you${v.topic ? `, ${v.topic}` : ''}`)
+      return {}
+    }
+    if (fromBird && typeof (e.data as { sky?: unknown } | undefined)?.sky === 'string') { if (skyOn) void crossSky($, (e.data as { sky: string }).sky === 'right').catch(() => {}); return {} }
+    if (fromBird && data?.open === true) {
+      await $.ui.open({ id: PANE, title: 'Birds in Claude' })
       return {}
     }
     return next(e)
@@ -1131,7 +1122,7 @@ export const register: Register = (on, options) => {
     if (e.props.link || e.props.selection) return next(e)
     const { Button, Text } = $.ui.resolve(e)
     return (
-      <Button key="birds-in-claude" onPress={() => { void $.ui.open({ id: PANE, title: 'Birds in Claude', focus: true }) }}>
+      <Button key="birds-in-claude" onPress={() => { void $.ui.open({ id: PANE, title: 'Birds in Claude' }) }}>
         Birds <Text dimColor>settings and garden</Text>
       </Button>
     )
@@ -1143,13 +1134,23 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button, Select } = $.ui.resolve(e)
     const Client = 'Client' in $.ui.resolve(e) ? ($.ui.resolve(e) as { Client: any }).Client : undefined
     // Each $ call is a round trip to the app: the independent ones go out together.
-    const [, , { bird, root }, mutedList, hush, chorusNow] = await Promise.all([
+    const [, , { bird: own, root }, mutedList, hush, chorusNow, sid, now, seatsStore] = await Promise.all([
       read($, tick), // redrawn after every press
-      refreshPrefs($, prefs, opts), projectBird($), mutedProjects($), hushedUntil($), chorus($),
+      refreshPrefs($, prefs, opts), projectBird($), mutedProjects($), hushedUntil($), chorus($), $.session.id(), $.clock.now(), $.store.get('sessions'),
     ])
     const project = projectName(root)
     const muted = mutedList.includes(root)
     const voices = chorusNow.voices
+    // The other open sessions and their birds: one bird per session, at a glance.
+    const seats = Object.entries((seatsStore as Seats | undefined) ?? {})
+      .filter(([id, s]) => id !== sid && now - s.at < LIVE_MS && byId(s.bird) && s.status) // no status: a seat left by a version before 0.15.8
+      .sort(([, x], [, y]) => (y.status === 'waiting' ? 1 : 0) - (x.status === 'waiting' ? 1 : 0) || y.at - x.at).slice(0, 8)
+    // On the stage: this session's bird, or the one of the session picked in the list, or a bird being tried.
+    const seat = seats.find(([id]) => id === target)?.[1]
+    if (target && !seat) target = undefined
+    const mine = seat ? byId(seat.bird)! : own, where = seat?.root ?? root
+    const bird = mine
+    stageBird = bird
     // A press redraws the pane, and the app then shows it from the top (seen in the app, 17/12): bring
     // back into view what was pressed, so the page stays where the person is.
     const redraw = async (_keep?: string) => { await update($, tick, n => n + 1) }
@@ -1164,7 +1165,7 @@ export const register: Register = (on, options) => {
         when_waiting: value === 'silent' ? undefined : 'call',
       }
       const kind = heard[key]
-      if (kind && !muted) void sing($, bird, kind, 1, prefs.volume, false)
+      if (kind && !muted) void sing($, own, kind, 1, prefs.volume, false)
     }
     const hushFor = async (minutes: number) => {
       if (minutes) {
@@ -1173,397 +1174,355 @@ export const register: Register = (on, options) => {
       } else await $.store.delete('hush_until')
       await showStatus($); await redraw()
     }
-    const listen = (kind: Kind) => { void sing($, bird, kind, 1, prefs.volume, false) }
-    const playNow = async (kind: Kind, n: number) => { await playTake($, bird, kind, n, prefs.volume) }
+    const playNow = async (kind: Kind, n: number) => { await playTake($, bird, kind, n, prefs.volume, bird.id === own.id) }
     const els = $.ui.resolve(e)
     const Svg = 'Svg' in els ? els.Svg : undefined
-    const HeroClient = 'Client' in els ? (els as { Client: any }).Client : undefined
-    const [p, quiet, sid, now, seatsStore, ink, sonos, lastStore, offStore] = await Promise.all([
-      read($, perch), quietReason($, prefs, root), $.session.id(), $.clock.now(), $.store.get('sessions'),
-      inkOf($, bird.id), sonoOf($, bird.id), $.store.get(`last_sung:${bird.id}`), $.store.get('takes_off'),
+    const widget = e.props.placement === 'widget'
+    const [p, ink, sonos, lastDone, offStore, liked, moving_, facts, articles, brood, photo] = await Promise.all([
+      read($, perch), inkOf($, bird.id), songsOf($, bird.id), $.store.get(`last:${bird.id}:done`), $.store.get('takes_off'), favouritesOf($),
+      aliveOf($), factsOf($), articlesOf($), nestOf($), widget || e.surface !== 'desktop' ? undefined : photoOf($, bird.id),
     ])
-    const asleep = muted || hush > 0 || quiet !== undefined
-    const mood: Mood = asleep ? 'sleep' : p.mood
-    const alt = `${bird.name}, ${mood === 'sleep' ? 'asleep' : mood === 'sing' ? 'singing' : mood === 'call' ? 'calling you' : 'perched'}`
+    const mood: Mood = p.mood
+    const alt = `${bird.name}, ${mood === 'sing' ? 'singing' : mood === 'call' ? 'calling you' : 'perched'}`
     // Minimized: the bird alone, at a glance.
-    if (e.props.placement === 'widget') {
+    if (widget) {
       return (
         <Box flexDirection="column" alignItems="center">
-          {Svg ? <Svg source={await art($, bird.id, mood, 3)} alt={alt} /> : <Text>{short(bird)}</Text>}
+          {Svg ? (await aliveOf($))[bird.id] ? <Svg source={aliveSvg((await aliveOf($))[bird.id]!, 'idle', 1, 90, 100)} alt={alt} width={90} height={100} /> : <Text>{short(bird)}</Text> : <Text>{short(bird)}</Text>}
           <Text dimColor size="caption">{short(bird)}</Text>
         </Box>
       )
     }
-    const garden = [
-      voices.length ? `${voices.length} singing now` : '',
-      hush ? `hushed until ${clock(hush)}` : '',
-      radio ? `radio until ${clock(radio.until)}` : '',
-      heldLine() ?? '',
-    ].filter(Boolean).join(' · ')
-    const doing = muted ? `Quiet in ${project}` : hush ? `Hushed until ${clock(hush)}`
-      : mood === 'sleep' ? 'Asleep'
-      : mood === 'work' || session === 'busy' ? 'Watching Claude work'
-      : mood === 'call' || session === 'waiting' ? 'Calling you'
-      : mood === 'sing' ? 'Singing' : 'Perched'
-    // The other open sessions and their birds: one bird per session, at a glance.
-    const seats = Object.entries((seatsStore as Seats | undefined) ?? {})
-      .filter(([id, s]) => id !== sid && now - s.at < LIVE_MS && byId(s.bird) && s.status) // no status: a seat left by a version before 0.15.8
-      .sort(([, x], [, y]) => (y.status === 'waiting' ? 1 : 0) - (x.status === 'waiting' ? 1 : 0) || y.at - x.at).slice(0, 8)
-    // the session tiles: one still frame each, a few KB, not the whole animated drawing (40 to 60 KB)
-    const seatArt = new Map<string, string>()
-    // a still tile of every drawn bird, for the pickers (the drawings are cached after the first read)
-    const tileArt = new Map<string, string>()
-    await Promise.all(DRAWN_IDS.map(async id => tileArt.set(id, still(await trimmed($, id, await art($, id, 'idle', 1))))))
-    await Promise.all([...new Set(seats.map(([, s]) => s.bird))].map(async id => seatArt.set(id, still(await trimmed($, id, await art($, id, 'idle', 1))))))
-    // The width the person gave the side column decides the layout: two columns when wide,
-    // one when not, labels above their choices when narrow.
-    const cols = Math.max(24, Number(e.props.bodyColumns) || 44)
-    // measured in the app, to tune the steps below; written only on a change, as a write redraws the pane
-    if (cols !== paneCols) { paneCols = cols; void $.store.set('pane_cols', cols) }
-    const wide = cols >= 120, narrow = cols < 40
-    const mainCols = wide ? Math.min(46, Math.floor(cols * 0.42)) : cols
-    // labels go above their choices wherever the choices would wrap beside them
-    const stacked = narrow || (wide ? cols - mainCols - 4 < 66 : cols < 66)
-    const setCols = wide ? cols - mainCols - 4 : mainCols // the settings' column
+    // ---- the panel: ordinary settings on dark cards, in as many narrow columns as the pane is wide.
+    // It stands at the right of a chat and is dragged to any width, so nothing here has a width of its own.
+    const cols = Math.max(24, Math.floor(Number(e.props.bodyColumns) || 44))
+    if (cols !== paneCols) { paneCols = cols; void $.store.set('pane_cols', cols).catch(() => {}) }
+    const GAP = 2, many = cols >= 112 ? 3 : cols >= 60 ? 2 : 1
+    const colC = Math.floor((cols - GAP * (many - 1)) / many), colW = colC * CW_PT, room = colW - 32 // a column in cells and in points, and what a card leaves inside
+    const live = Client && e.surface === 'desktop'
+    const accent = vivid(ink)
+    const pt = (n: number) => n / CH_PT, px = (n: number) => n / CW_PT
+    const seatMuted = mutedList.includes(where), place = projectName(where)
+    const plain = (b: Bird) => plainName(b)
 
-    // A choice shows all its options at once: the one in force drawn as a button, the others dim.
-    // A choice: on the desktop one drawn track (seg.ts), the picked option raised; where it would not fit, or
-    // elsewhere, the app's own buttons. `room` is the columns the control may take.
-    const choice = (key: string, options: Choice, value: string, pick: (v: string) => unknown, room = stacked ? setCols - 4 : setCols - 22, bars = false) => {
-      segPicks.set(key, pick)
-      const opts = options.map(([v, t]) => [v, t] as [string, string])
-      const px = bars ? options.length * 14 - 5 : segWidths(opts).reduce((a, b) => a + b, 0) + 4
-      if (Client && e.surface === 'desktop' && px / CW_PT <= room) {
-        return <Client key={`seg-${key}`} module="./seg.ts" props={{ id: key, options: opts, value, ink, cw: CW_PT, ch: CH_PT, bars }}
-          width={px / CW_PT} height={28 / CH_PT} />
-      }
-      if (Client && e.surface === 'desktop' && !bars) {
-        // too long for one track: a tight track, else the same track cut into even lines, one under the other
-        const side = 12, w = (l: [string, string][]) => (segWidths(l, side).reduce((a, b) => a + b, 0) + 4) / CW_PT
-        for (let k = 1; k <= opts.length; k++) {
-          const per = Math.ceil(opts.length / k), lines: [string, string][][] = []
-          for (let i = 0; i < opts.length; i += per) lines.push(opts.slice(i, i + per))
-          if (lines.every(l => w(l) <= room)) return (
-            <Box key={`c-${key}`} flexDirection="column" gap="xs">
-              {lines.map((l, g) => (
-                <Client key={k === 1 ? `seg-${key}` : `seg-${key}-${g}`} module="./seg.ts" props={{ id: key, options: l, value, ink, cw: CW_PT, ch: CH_PT, side }}
-                  width={w(l)} height={28 / CH_PT} />
-              ))}
-            </Box>
-          )
-        }
-      }
-      return (
-        <Box key={`c-${key}`} flexDirection="row" gap="xs" flexWrap="wrap">
-          {options.map(([v, t]) => (
-            <Button key={`${key}-${v || 'none'}`} dimColor={v !== value} variant={v === value ? 'primary' : undefined}
-              onPress={async () => { await pick(v) }}>{t}</Button>
-          ))}
-        </Box>
-      )
-    }
-    // a row of a settings card: the label on the left, its control on the right (above it when narrow)
-    const line = (label: string, control: RenderChildren, key = label) => stacked
-      ? <Box key={`r-${key}`} flexDirection="column" gap="xs" paddingY="xs"><Text>{label}</Text>{control}</Box>
-      : (
-        <Box key={`r-${key}`} flexDirection="row" gap="md" alignItems="center" justifyContent="space-between" paddingY="xs">
-          <Text>{label}</Text>
-          {control}
-        </Box>
-      )
-    // what the pick in force does, in one line (Tristan, 17/12: make the choice understood in the tool)
-    const doneNote = () => <Box key="done-note" paddingBottom="xs"><Text size="footnote" dimColor>{({
-      forest: 'A song now, then another now and then, further off each time, until you come back. An hour at most.',
-      phrase: 'One short song, then quiet.',
-      visit: 'The bird lands close by, sings a while, and flies off.',
-      silent: 'No song. Calls still come when Claude needs you.',
-    } as Record<string, string>)[prefs.whenDone]}</Text></Box>
-    const row = (key: string) => {
-      const r = ROWS.find(([k]) => k === key)!
-      if (key === 'volume') {
-        const v = current(prefs, key)
-        segPicks.set(key, x => set(key, x))
-        // a real slider across the room the row has (Tristan, 17/12: not five bars)
-        const w = Math.max(96, ((stacked ? setCols - 4 : setCols - 22) - 5) * CW_PT)
-        if (Client && e.surface === 'desktop') return line(r[1], <Box key="vol" flexDirection="row" gap="sm" alignItems="center" flexGrow={1} justifyContent="flex-end">
-          <Client key="slider-volume" module="./slider.ts" props={{ id: key, value: Number(v), min: 0, max: 100, step: 5, ink, width: w, cw: CW_PT, ch: CH_PT }}
-            width={w / CW_PT} height={22 / CH_PT} />
-          <Box width={4} flexShrink={0}><Text dimColor size="footnote">{v}</Text></Box>
-        </Box>, key)
-        return line(r[1], choice(key, r[2], String(Math.round(Number(v) / 20) * 20), x => set(key, x)), key)
-      }
-      return line(r[1], choice(key, r[2], current(prefs, key), v => set(key, v)), key)
-    }
-    const section = (title: string, ...children: RenderChildren[]) => (
-      <Box key={`s-${title}`} flexDirection="column" gap="sm">
-        <Text weight="semibold" size="heading">{title}</Text>
-        {children}
+    const title = (t: string, more: RenderChildren = null) => (
+      <Box key={`t-${t}`} flexDirection="row" alignItems="center" justifyContent="space-between" height={pt(26)} paddingLeft={px(2)}>
+        <Text weight="semibold" wrap="truncate-end">{t}</Text>{more}
+      </Box>
+    )
+    const corners = (ground = GROUND) => Svg && live ? ([[0, 0], [0, 1], [1, 1], [1, 0]] as const).map(([v, u], i) => (
+      <Box key={`k${i}`} position="absolute" width={px(12)} height={pt(12)} {...(v ? { bottom: 0 } : { top: 0 })} {...(u ? { right: 0 } : { left: 0 })}><Svg source={cornerSvg(i as 0 | 1 | 2 | 3, ground)} alt="" width={12} height={12} /></Box>
+    )) : null
+    const card = (key: string, kids: RenderChildren, fill = CARD) => (
+      <Box key={key} position="relative" flexDirection="column" width={colC} backgroundColor={live ? fill : undefined}>{kids}{corners()}</Box>
+    )
+    const rule = (k: string) => <Box key={`l-${k}`} flexDirection="row" height={pt(1)} paddingLeft={px(16)}><Box flexGrow={1} height={pt(1)} backgroundColor={LINE} /></Box>
+    const group = (t: string, rows: RenderChildren[]) => (
+      <Box key={`g-${t}`} flexDirection="column">
+        {title(t)}
+        {card(`c-${t}`, rows.filter(Boolean).flatMap((r, i) => i ? [rule(`${t}${i}`), r] : [r]))}
       </Box>
     )
 
-    // ---- the look: cards on the pane's ground, each bird's own colour for its sound
-    const CARD = '#212120', CHIP = '#2a2a28', WARM = '#2b2420'
-    const card = (key: string, ...children: RenderChildren[]) => (
-      <Box key={key} flexDirection="column" gap="sm" padding="md" backgroundColor={CARD} borderStyle="round" borderColor={CARD}>{children}</Box>
+    // the controls
+    const choice = (key: string, options: Choice, value: string, pick: (v: string) => unknown, w = room) => {
+      const opts = options.map(([v, t]) => [v, t] as [string, string])
+      segPicks.set(key, pick)
+      if (live && segMin(opts) <= w) return <Client key={`seg-${key}`} module="./seg.ts" props={{ id: key, options: opts, value, cw: CW_PT, ch: CH_PT, w }} width={px(w)} height={pt(30)} />
+      // too narrow for one track: the app's own menu, every option one press away
+      if (e.surface === 'desktop' && Select) return <Select key={`menu-${key}`} options={opts.map(([v, t]) => ({ value: v, label: t }))} value={value} onSelect={v => { void pick(v) }} />
+      return (
+        <Box key={`c-${key}`} flexDirection="row" gap="xs" flexWrap="wrap">
+          {opts.map(([v, t]) => <Button key={`${key}-${v || 'none'}`} dimColor={v !== value} variant={v === value ? 'primary' : undefined} onPress={async () => { await pick(v) }}>{t}</Button>)}
+        </Box>
+      )
+    }
+    const toggle = (key: string, isOn: boolean, pick: (v: string) => unknown, colour = accent) => {
+      segPicks.set(key, pick)
+      return live
+        ? <Client key={`seg-${key}`} module="./switch.ts" props={{ id: key, on: isOn, yes: 'true', no: 'false', ink: colour, cw: CW_PT, ch: CH_PT }} width={px(SWITCH_W)} height={pt(SWITCH_H)} />
+        : <Button key={`${key}-${!isOn}`} dimColor={!isOn} onPress={async () => { await pick(String(!isOn)) }}>{isOn ? 'On' : 'Off'}</Button>
+    }
+    const slide = (key: string, value: number, min: number, max: number, step: number, w: number, pick: (v: string) => unknown) => {
+      segPicks.set(key, pick)
+      return live
+        ? <Client key={`slider-${key}`} module="./slider.ts" props={{ id: key, value, min, max, step, ink: accent, width: w, cw: CW_PT, ch: CH_PT }} width={px(w)} height={pt(22)} />
+        : choice(key, [min, (min + max) / 4, (min + max) / 2, max].map(n => [String(n), String(n)] as const), String(value), pick)
+    }
+    const beside = (key: string, label: string, control: RenderChildren) => (
+      <Box key={`r-${key}`} flexDirection="row" alignItems="center" justifyContent="space-between" gap="sm" minHeight={pt(50)} paddingX={px(16)}>
+        <Box flexShrink={1}><Text>{label}</Text></Box>
+        <Box flexShrink={0} flexDirection="row" alignItems="center" gap="xs">{control}</Box>
+      </Box>
     )
-    const kinds: [Kind, string][] = [['done', 'Song'], ['call', 'Call'], ['visit', 'Visit']]
-    const word = (k: Kind) => kinds.find(x => x[0] === k)![1]
-    const band = bandOf(sonos)
-    const playButton = (id: string, size: number, where = 'take') => !Client || e.surface !== 'desktop' ? null : (
-      <Client key={`round-${where}-${id}${playingKey === id ? '-on' : ''}`} module="./play.ts" props={{ id, size, ink, glyph: '#191919', cw: CW_PT, ch: CH_PT, playing: playingKey === id, left: playingKey === id && listening ? Math.max(0, listening.dur * 1000 - (nowT - listening.from)) : 0, boxW: Math.ceil(size / CW_PT) * CW_PT, boxH: Math.ceil(size / CH_PT) * CH_PT }}
-        width={Math.ceil(size / CW_PT)} height={Math.ceil(size / CH_PT)} />
+    const under = (key: string, label: string, control: RenderChildren, right: RenderChildren = null) => (
+      <Box key={`r-${key}`} flexDirection="column" gap={pt(8)} paddingX={px(16)} paddingTop={pt(12)} paddingBottom={pt(14)}>
+        <Box flexDirection="row" justifyContent="space-between" gap="sm"><Text>{label}</Text>{right}</Box>
+        {control}
+      </Box>
     )
+    const row = (key: string) => {
+      const [, label, options] = ROWS.find(([k]) => k === key)!
+      if (YES_NO.has(key)) { const [yes, no] = options; return beside(key, label, toggle(key, current(prefs, key) === yes![0], v => set(key, v === 'true' ? yes![0] : no![0]))) }
+      return under(key, label, choice(key, options, current(prefs, key), v => set(key, v)))
+    }
 
-    // ---- the take sounding from the panel, if any
+    // the takes, played from the panel
     const nowT = now
     const playingKey = listening?.bird === bird.id ? listening.key : undefined
     const playAt = (key: string) => playingKey === key && listening ? { at: (nowT - listening.from) / 1000, dur: listening.dur } : undefined
+    const playButton = (id: string, size: number, spot: string, fill: string, glyph: string, label: string) => live ? (
+      <Client key={`round-${spot}-${id}${playingKey === id ? '-on' : ''}`} module="./play.ts" props={{ id, size, ink: fill, glyph, cw: CW_PT, ch: CH_PT, playing: playingKey === id, left: playingKey === id && listening ? Math.max(0, listening.dur * 1000 - (nowT - listening.from)) : 0, boxW: Math.ceil(size / CW_PT) * CW_PT, boxH: Math.ceil(size / CH_PT) * CH_PT }}
+        width={Math.ceil(size / CW_PT)} height={Math.ceil(size / CH_PT)} />
+    ) : <Button key={`play-${spot}-${id}`} plain label={label} onPress={() => { const [k, n] = id.split('-'); return playNow(k as Kind, Number(n)) }}>Play</Button>
 
-    // ---- now: the take it sang last, its picture, and the bird
-    const last = (lastStore as { kind: Kind; n: number; at: number } | undefined)
-      ?? { kind: 'done' as Kind, n: Number((await $.store.get(`last:${bird.id}:done`)) ?? 1) || 1, at: 0 }
-    const lastKey = `${last.kind}-${last.n}`
-    // Tristan, 17/12: a touch smaller, the same pixels (whole device pixels at 2x)
-    const heroPx = narrow ? 2.5 : 3.5, heroStacked = cols < 56
-    // the bird at the top of the panel: the Boule bird moving, drawn like the perch; else the drawing
-    const heroMood: Mood = playingKey ? (playingKey.startsWith('call') ? 'call' : 'sing') : mood
-    const heroBird = async () => {
-      const round = e.surface === 'desktop' && HeroClient ? await boule($, bird.id, heroMood) : null
-      if (round) {
-        const q = heroPx * BOULE_SCALE
-        return <HeroClient key={`hero-${bird.id}-${heroMood}`} module="./perch.ts" props={{ ...round, px: q, cw: CW_PT, ch: CH_PT }} width={(round.W * q) / CW_PT} height={(round.H * q) / CH_PT} />
-      }
-      return Svg ? <Svg source={await trimmed($, bird.id, await art($, bird.id, heroMood, heroPx))} alt={alt} /> : null
-    }
-    const status = muted ? 'Quiet here' : hush ? `Hushed until ${clock(hush)}` : doing
-    probe.ipc = Date.now() - t0
-    const hero = card('now',
-      probe.on ? <Text key="probe" dimColor size="caption">{`probe · press to draw ${probe.wait} ms · reads ${probe.ipc} ms · last draw ${probe.draw} ms · draws ${probe.renders} · presses ${probe.msgs} · ${probe.log.join(' | ')} · now ${playingKey ?? '-'}`}</Text> : null,
-      Svg && sonos[lastKey] ? <Svg key="now-sono" source={sonoSvg(sonos[lastKey]!, band, SONO_W, 76, ink, 48, playAt(lastKey))} alt={`${word(last.kind)} ${last.n}`} height={76} /> : null,
-      <Box key="now-cap" flexDirection="row" justifyContent="space-between">
-        <Text dimColor size="footnote">{`${word(last.kind)} ${last.n}`}</Text>
-        {playingKey === lastKey ? <Text size="footnote" color={ink}>Playing</Text>
-          : last.at ? <Text dimColor size="footnote">{`Sung at ${clock(last.at)}`}</Text> : null}
-      </Box>,
-      // in a narrow column the larger birds leave the name too little room: the name goes under the bird
-      heroStacked ? (
-        <Box key="now-bird" flexDirection="column" gap="sm">
-          <Box flexDirection="row" alignItems="center" justifyContent="space-between">
-            {await heroBird()}
-        {playButton(lastKey, 40, 'now')}
-          </Box>
-            <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-          <Text weight="semibold" size="heading">{bird.name}</Text>
-          <Text dimColor italic size="footnote">{bird.latin}</Text>
-          <Text size="footnote" color={mood === 'call' || session === 'waiting' ? CALLING : undefined} dimColor={!(mood === 'call' || session === 'waiting')}>
-            <Text color={mood === 'call' || session === 'waiting' ? CALLING : ink}>{'● '}</Text>{topic && !narrow ? `${status} · ${topic}` : status}
-          </Text>
-        </Box>
+    // ---- volume and pause, first: what is reached for in a hurry
+    const VOL = many > 1 ? 150 : cols >= 44 ? 100 : 0
+    const volume = (w: number) => (
+      <Box key="vol" flexDirection="row" alignItems="center" gap={px(10)}>
+        {Svg ? <Svg source={speakerSvg} alt="Volume" width={16} height={16} /> : <Text>Volume</Text>}
+        {slide('volume', Number(current(prefs, 'volume')), 0, 100, 5, w, x => set('volume', x))}
+        <Box width={px(34)}><Text size="footnote" tabular color={MID}>{`${current(prefs, 'volume')}%`}</Text></Box>
       </Box>
-      ) : (
-      <Box key="now-bird" flexDirection="row" gap="md" alignItems="center">
-        {await heroBird()}
-        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-          <Text weight="semibold" size="heading">{bird.name}</Text>
-          <Text dimColor italic size="footnote">{bird.latin}</Text>
-          <Text size="footnote" color={mood === 'call' || session === 'waiting' ? CALLING : undefined} dimColor={!(mood === 'call' || session === 'waiting')}>
-            <Text color={mood === 'call' || session === 'waiting' ? CALLING : ink}>{'● '}</Text>{topic && !narrow ? `${status} · ${topic}` : status}
-          </Text>
-        </Box>
-        {playButton(lastKey, 40, 'now')}
-      </Box>
-      ),
     )
+    const pauses = hush
+      ? <Box key="pause" flexDirection="row" alignItems="center" gap={px(12)}><Text wrap="truncate-end" color={MID}>{`Paused until ${clock(hush)}`}</Text><Button key="hush-off" variant="primary" onPress={() => hushFor(0)}>Resume</Button></Box>
+      : <Box key="pause" flexDirection="row" alignItems="center" gap={px(8)}>
+          <Button key="hush-20" variant="secondary" label="Pause every bird for 20 minutes" onPress={() => hushFor(20)}>Pause 20 min</Button>
+          <Button key="hush-60" variant="secondary" label="Pause every bird for 1 hour" onPress={() => hushFor(60)}>1 hour</Button>
+        </Box>
+    const bar = VOL
+      ? <Box key="bar" flexDirection="row" alignItems="center" justifyContent="space-between" gap="sm">{volume(VOL)}{pauses}</Box>
+      : <Box key="bar" flexDirection="column" gap={pt(10)}>{volume(cols * CW_PT - 70)}{pauses}</Box>
 
-    // ---- its voice: each take a card, with its picture
-    const kindNow: Kind = bird[paneKind].length ? paneKind : 'done'
-    const offAll = (offStore as Record<string, number[]> | undefined) ?? {}
-    const offKey = `${bird.id}:${kindNow}`
-    const off = new Set(offAll[offKey] ?? [])
-    const toggleTake = async (n: number) => {
-      const next = off.has(n) ? [...off].filter(k => k !== n) : [...off, n]
-      // never all set aside: the bird must keep at least one
-      if (next.length >= bird[kindNow].length) return
-      await $.store.set('takes_off', { ...offAll, [offKey]: next })
-      await redraw(`take-${kindNow}-${n}`)
+    // ---- the sessions: a press picks whose bird the panel shows, the switch makes that project quiet
+    const mover = (id: string) => moving_[id]
+    const muteFor = (at: string) => async (v: string) => {
+      const list = await mutedProjects($), quietNow = list.includes(at)
+      if ((v === 'false') === quietNow) return
+      await $.store.set('muted', quietNow ? list.filter(r => r !== at) : [...list, at])
+      if (at === root && !quietNow) stopSinging()
+      await redraw()
     }
-    const takes = bird[kindNow].map((secs, i) => {
-      const n = i + 1, key = `${kindNow}-${n}`, kept = !off.has(n)
-      const rows = sonos[key]
+    const sessionRow = (id: string, who: Bird, at: string, st: string | undefined, about: string | undefined, picked: boolean) => {
+      const off = mutedList.includes(at), asks = st === 'waiting', m = mover(who.id), name = projectName(at)
+      const how: Manner = off || hush ? 'sleep' : asks ? 'call' : st === 'busy' ? 'work' : 'idle'
+      const line = `${plain(who)}, ${off ? 'muted' : stateWord(st).replace(/^\w/, c => c.toLowerCase())}`
       return (
-        <Box key={`take-${key}`} flexDirection="column" gap="xs" paddingX="md" paddingY="sm" backgroundColor={playingKey === key ? '#2a2a28' : CARD} borderStyle="round" borderColor={playingKey === key ? '#2a2a28' : CARD}
-          hover={playingKey === key ? undefined : { backgroundColor: '#252524', borderColor: '#252524' }}>
-          <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-            <Button key={`play-${key}`} plain dimColor={!kept} label={`Play ${word(kindNow).toLowerCase()} ${n}`}
-              onPress={() => playNow(kindNow, n)}>{`${word(kindNow)} ${n}`} <Text dimColor>{` ${secs.toFixed(1)}″`}</Text></Button>
-            {/* Skip shows under the pointer; a take set aside always says so */}
-            <Box display={kept ? 'none' : 'flex'} hover={kept ? { display: 'flex' } : undefined}>
-              <Button key={`keep-${key}`} plain dimColor label={kept ? `Take ${n} is sung; set it aside` : `Take ${n} is set aside; sing it again`}
-                onPress={() => toggleTake(n)}>{kept ? 'Skip' : 'Skipped'}</Button>
-            </Box>
-          </Box>
-          <Box flexDirection="row" gap="md" alignItems="center">
-            <Box flexGrow={1} flexShrink={1}>
-              {Svg && rows ? <Svg source={sonoSvg(rows, band, SONO_W, 30, kept ? ink : '#55524d', 15, playAt(key))} alt="" height={30} /> : null}
-            </Box>
-            {kept ? playButton(key, 30) : null}
-          </Box>
-        </Box>
-      )
-    })
-    const voice = (
-      <Box key="voice" flexDirection="column" gap="sm">
-        <Box flexDirection="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="sm">
-          <Text weight="semibold" size="heading">Voice <Text dimColor>{String(bird[kindNow].length)}</Text></Text>
-          {choice('kind', kinds.filter(([k]) => bird[k].length).map(([k, t]) => [k, `${t}s`] as const), kindNow,
-            async v => { paneKind = v as Kind; await redraw('voice') })}
-        </Box>
-        {takes}
-      </Box>
-    )
-
-    // ---- the sessions: one bird each, the one that needs you first and warm
-    const stateWord = (st?: string) => st === 'waiting' ? 'Needs you' : st === 'busy' ? 'Working' : st === 'idle' ? 'Done' : 'Open'
-    const ago = (t: number) => { const m = Math.round((now - t) / 60_000); return m < 1 ? 'now' : m < 60 ? `${m} min` : `${Math.round(m / 60)} h` }
-    const meArt = still(await trimmed($, bird.id, await art($, bird.id, 'idle', 1)))
-    // A bird picker that shows the birds (Tristan, 17/12: a list of names says nothing to most people):
-    // every drawn bird as a card, the one in force raised; the birds not drawn yet in a menu after them.
-    const fitTile = (src: string, hgt: number) => {
-      const [, vw, vh] = /viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)"/.exec(src) ?? []
-      return vw && vh ? { width: Math.round(hgt * Number(vw) / Number(vh)), height: hgt } : { height: hgt }
-    }
-    // the name under a tile: no 'Common' or 'Eurasian', it is the same bird and the tile is narrow
-    const tileName = (b: Bird) => { const n = b.name.replace(/^(Common|Eurasian|European) /, ''); return n[0]!.toUpperCase() + n.slice(1) }
-    const birdGrid = (key: string, current: string, pick: (b: Bird) => unknown) => (
-      <Box key={`grid-${key}`} flexDirection="column" gap="sm">
-        <Box flexDirection="row" flexWrap="wrap" gap="xs">
-          {DRAWN_IDS.map(id => byId(id)).filter((b): b is Bird => !!b).map(b => (
-            <Button key={`${key}-pick-${b.id}`} plain variant={b.id === current ? 'primary' : undefined} label={b.name}
-              onPress={async () => { await pick(b) }}>
-              <Box flexDirection="column" alignItems="center" width={10} paddingY="xs" backgroundColor={b.id === current ? '#34332f' : undefined}>
-                {Svg ? <Svg source={tileArt.get(b.id) ?? ''} alt={b.name} {...fitTile(tileArt.get(b.id) ?? '', 30)} /> : null}
-                <Text size="caption" wrap="truncate-end" dimColor={b.id !== current}>{tileName(b)}</Text>
+        <Box key={`seat-${id}`} flexDirection="row" alignItems="center" justifyContent="space-between" height={pt(60)} paddingRight={px(16)} backgroundColor={picked && live ? PICKED : undefined}>
+          <Box flexGrow={1} flexShrink={1}>
+            <Button key={`seat-open-${id}`} plain label={`${name}: ${line}`} onPress={async () => { target = id === sid ? undefined : id; family = undefined; wanted = ''; await redraw() }}>
+              <Box flexDirection="row" alignItems="center" gap={px(10)} height={pt(56)} paddingLeft={px(6)}>
+                {Svg && m ? <Svg source={aliveSvg(m, how, seedOf(id + who.id), 52, 50)} alt={plain(who)} width={52} height={50} /> : null}
+                <Box flexDirection="column" flexShrink={1} width={px(colW - 52 - 22 - 38 - 26)} alignItems="flex-start">
+                  <Text wrap="truncate-end" weight="medium" color={off ? MID : undefined}>{name}</Text>
+                  <Text size="footnote" wrap="truncate-end" color={asks && !off ? WARM : MID}>{line}</Text>
+                  {about && !off ? <Text size="caption" wrap="truncate-end" color={LOW}>{about}</Text> : null}
+                </Box>
               </Box>
             </Button>
-          ))}
+          </Box>
+          {toggle(id === sid ? 'mute' : `mute-${id}`, !off, muteFor(at))}
         </Box>
-        <Select key={`${key}-more`} label="More birds, by ear" value={DRAWN_IDS.includes(current) ? '' : current}
-          options={[{ value: '', label: DRAWN_IDS.includes(current) ? 'Choose' : '' }, ...BIRDS.filter(b => !DRAWN_IDS.includes(b.id)).map(b => ({ value: b.id, label: b.name }))].filter(o => o.label)}
-          onSelect={async id => { const b = byId(id); if (b) await pick(b) }} />
+      )
+    }
+    const rows: { id: string; who: Bird; at: string; st?: string; about?: string }[] = [
+      { id: sid, who: own, at: root, st: session },
+      ...seats.map(([id, s]) => ({ id, who: byId(s.bird)!, at: s.root, st: s.status, about: s.topic }))]
+    rows.sort((a, b) => Number(b.st === 'waiting') - Number(a.st === 'waiting')) // whoever waits for you comes first
+    const shownId = seat ? target! : sid
+    const sessions = (
+      <Box key="sessions" flexDirection="column">
+        {title('Sessions')}
+        {card('c-sessions', rows.flatMap((r, i) => [
+          ...(i ? [rows[i - 1]!.id === shownId || r.id === shownId ? <Box key={`l-s${i}`} height={pt(1)} /> : rule(`s${i}`)] : []),
+          sessionRow(r.id, r.who, r.at, r.st, r.about, r.id === shownId)]))}
       </Box>
     )
-    const pickFor = (where: string, keep: string) => async (b: Bird) => {
+
+    // ---- the bird: a photograph of the real one, ours standing on its lower edge, then what there is to know
+    const about = facts[bird.id], last = { kind: 'done' as Kind, n: Number(lastDone ?? 1) || 1 }
+    const mainKey = playingKey ?? `${last.kind}-${last.n}`
+    const heroMood: Mood = playingKey ? (playingKey.startsWith('call') ? 'call' : 'sing') : seat ? (seat.status === 'waiting' ? 'call' : seat.status === 'busy' ? 'work' : 'idle') : mood
+    const shape = await round($, bird.id)
+    const fullH = colW / 1.5, photoH = Math.round(Math.min(fullH, 250)), photoRows = Math.ceil(fullH / CH_PT)
+    const Picture = 'Image' in els ? (els as { Image: any }).Image : undefined
+    const heroSong = playingKey && listening && sonos[playingKey] ? { e: sonos[playingKey]!, from: listening.from, dur: listening.dur } : undefined
+    const BW = 84, BH = 76
+    const small = live && shape
+      ? <Client key={`hero-${bird.id}`} module="./perch.ts" props={{ bird: shape, mood: heroMood, ...(heroSong ? { song: heroSong } : {}), u: 0.84, px: 0.8, cw: CW_PT, ch: CH_PT, W: BW, H: BH, home: Math.round(BW * 0.47), free: false }} width={px(BW)} height={pt(BH)} />
+      : null
+    const scene = photo && Picture && live ? (
+      <Box key="scene" position="relative" height={pt(photoH)} width={colC} overflow="hidden">
+        <Box position="absolute" left={0} top={pt(-((photoRows * CH_PT - photoH) * 0.42))}><Picture key={`photo-${bird.id}`} source={{ png: photo }} columns={colC} rows={photoRows} alt={`${bird.name}, photographed by ${about?.photo?.by ?? 'unknown'}`} /></Box>
+      </Box>
+    ) : null
+    // the article: its lead, and the short chapters once asked for
+    const story = articles[bird.id], lead = story?.lead ?? about?.note ?? '', reading = open_ === bird.id
+    const chapter = (name: string, text: string) => (
+      <Box key={`a-${name}`} flexDirection="column" gap={pt(3)} paddingX={px(16)} paddingTop={pt(16)}>
+        <Text weight="semibold">{name}</Text>
+        <Text color="#c9c6bd">{text}</Text>
+      </Box>
+    )
+    const chapters: [string, string][] = story ? story.sections.flatMap(([n, t]) => n === 'Behaviour' && about ? [[n, t], ['Diet', `${about.eats}.`]] as [string, string][] : [[n, t]] as [string, string][]) : about ? [['Range', `${about.where}.`], ['Diet', `${about.eats}.`]] : []
+    if (about && STATUS[about.status]) chapters.push(['Conservation', `${STATUS[about.status]} on the IUCN Red List.`])
+    // things to do with it, on the message box
+    const does = (what: string, label: string) => <Button key={`do-${what}`} variant="secondary" onPress={() => birdSees($, what)}>{label}</Button>
+    const deeds = !seat && prefs.size !== 'hidden' ? (
+      <Box key="deeds" flexDirection="row" flexWrap="wrap" gap={px(8)} paddingX={px(16)} paddingTop={pt(14)}>
+        {does('seed', 'Seed')}{does('fly', 'Fly')}{does('do:own2', 'Trick')}{does('do:sun', 'Sunbathe')}
+      </Box>
+    ) : null
+    // the nest, one line of the card
+    const kid = byId(brood.chick), raised = Object.keys(brood.raised).filter(id => byId(id)).length
+    const nestInk = brood.egg ? { egg: await inkOf($, brood.egg) } : brood.chick ? { chick: await inkOf($, brood.chick) } : {}
+    const young = kid ? `Young ${plain(kid).toLowerCase()}` : brood.egg ? 'An egg' : brood.twigs >= FULL ? 'Nest ready' : `Nest, ${brood.twigs} of ${FULL} twigs`
+    const nestLine = prefs.nest && brood.twigs ? (
+      <Box key="nest" flexDirection="row" alignItems="center" gap={px(12)} paddingX={px(16)} paddingTop={pt(16)}>
+        {Svg ? <Box width={px(60)} flexShrink={0}><Svg source={nestSvg(nestDots({ twigs: brood.twigs, warm: brood.warm / (kid ? FLEDGE : HATCH), ...nestInk }, 2), 56, 35)} alt="" width={56} height={35} /></Box> : null}
+        <Text color={MID} wrap="truncate-end">{raised ? `${young}, ${raised} raised` : young}</Text>
+      </Box>
+    ) : null
+    const Link_ = 'Link' in els ? (els as { Link: any }).Link : undefined
+    const hero = (
+      <Box key="now" flexDirection="column">
+        {title(`Bird for ${place}`, <Button key="bird-random" plain dimColor label={`Another bird for ${place}, at random`} onPress={() => chooseAny()}>Random</Button>)}
+        {probe.on ? <Text key="probe" dimColor size="caption">{`probe · ${cols} columns · press to draw ${probe.wait} ms · last draw ${probe.draw} ms · draws ${probe.renders} · ${probe.log.join(' | ')}`}</Text> : null}
+        {card('c-bird', [
+          scene,
+          <Box key="name" flexDirection="row" alignItems="flex-end" justifyContent="space-between" gap="sm" paddingLeft={px(16)} paddingRight={px(10)} paddingTop={pt(8)}>
+            <Box flexDirection="column" flexShrink={1} paddingBottom={pt(4)}>
+              <Box flexDirection="row" alignItems="center" gap={px(10)}>
+                <Text weight="semibold" size="title">{plain(bird)}</Text>
+                <Button key="favourite" plain label={liked.includes(bird.id) ? `${plain(bird)} is a favourite; press to remove it` : `Add ${plain(bird)} to your favourites`} onPress={async () => { const was = await favouritesOf($); await $.store.set('favourites', was.includes(bird.id) ? was.filter(k => k !== bird.id) : [...was, bird.id]); await redraw() }}>{Svg ? <Svg source={heartSvg(liked.includes(bird.id))} alt="" width={18} height={18} /> : <Text>{liked.includes(bird.id) ? 'Favourite' : 'Add to favourites'}</Text>}</Button>
+              </Box>
+              <Text italic color={MID} wrap="truncate-end">{bird.latin}</Text>
+              {story ? <Text size="footnote" color={LOW} wrap="truncate-end">{story.family}</Text> : null}
+            </Box>
+            {small}
+          </Box>,
+          deeds,
+          nestLine,
+          <Box key="lead" paddingX={px(16)} paddingTop={pt(16)}><Text>{lead}</Text></Box>,
+          ...(reading ? chapters.map(([n, t]) => chapter(n, t)) : []),
+          chapters.length ? <Box key="more" flexDirection="row" paddingX={px(16)} paddingTop={pt(10)}><Button key="read-more" variant="secondary" label={reading ? `Show less about the ${plain(bird).toLowerCase()}` : `Read more about the ${plain(bird).toLowerCase()}`} onPress={async () => { open_ = reading ? '' : bird.id; await redraw() }}>{reading ? 'Show less' : 'Read more'}</Button></Box> : null,
+          about && Link_ ? (
+            <Box key="credit" flexDirection="row" flexWrap="wrap" columnGap={px(14)} rowGap={pt(2)} paddingX={px(16)} paddingTop={pt(14)} paddingBottom={pt(16)}>
+              <Text size="footnote"><Link_ href={about.wiki}>Wikipedia</Link_></Text>
+              {about.photo ? <Text size="footnote" color={LOW}><Link_ href={about.photo.page}>{`Photo ${about.photo.by}, ${about.photo.lic}`}</Link_></Text> : null}
+            </Box>
+          ) : <Box key="credit" height={pt(16)} />,
+        ])}
+      </Box>
+    )
+
+    // ---- every bird: by family, or by name
+    const choose = async (b: Bird) => {
       await setProjectBird($, where, b.id)
-      void sing($, b, 'done', 1, prefs.volume, false)
-      await redraw(keep)
+      standing = undefined
+      await playTake($, b, 'done', 1, prefs.volume, where === root)
+      if (where === root) void birdSees($, 'love')
+      await redraw()
     }
-    const muteFor = (where: string, isMuted: boolean, keep: string) => async (v: string) => {
-      const list = await mutedProjects($)
-      if ((v === 'off') === isMuted) return
-      await $.store.set('muted', isMuted ? list.filter(r => r !== where) : [...list, where])
-      if (where === root && !isMuted) stopSinging()
-      await redraw(keep)
+    const chooseAny = async () => {
+      const taken = new Set([mine.id, ...rows.map(r => r.who.id)]), free = BIRDS.filter(b => DRAWN_IDS.includes(b.id) && !taken.has(b.id))
+      const b = free[Math.floor(Math.random() * free.length)]
+      if (b) { family = undefined; wanted = ''; await choose(b) }
     }
-    const sessionRow = (id: string, who: Bird, where: string, st: string | undefined, about: string | undefined, src: string, when: string) => {
-      const calling = st === 'waiting'
-      // fit the tile (40 by 34 px) whatever size the drawing came at: 26 px high, its own proportions
-      const [, vw, vh] = /viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)"/.exec(src) ?? []
-      const sh = vh ? 26 : undefined, sw = vw && vh ? Math.min(36, Math.round(26 * Number(vw) / Number(vh))) : undefined
-      const open = editSeat === id
-      const seatRoot = id === sid ? root : (seats.find(([k]) => k === id)?.[1].root ?? '')
-      return (
-        <Box key={`seat-${id}`} flexDirection="column" backgroundColor={calling ? WARM : open ? '#262624' : CARD}>
-        <Box flexDirection="row" gap="md" alignItems="center" paddingX="md" paddingY="sm">
-          <Button key={`seat-open-${id}`} plain label={`${where}: ${who.name}`} onPress={async () => { editSeat = open ? undefined : id; await redraw(`seat-${id}`) }}>
-          <Box flexDirection="row" gap="md" alignItems="center">
-          {/* no round border: in the app it takes a cell each side, and the bird had none left */}
-          <Box width={5} height={2} flexShrink={0} alignItems="center" justifyContent="center" backgroundColor={CHIP}>
-            {Svg && src ? <Svg source={src} alt={who.name} width={sw} height={sw && vw && vh ? Math.round(sw * Number(vh) / Number(vw)) : sh} /> : null}
-          </Box>
-          <Box flexDirection="column" flexShrink={1}>
-            <Text weight="semibold" wrap="truncate-end">{where}</Text>
-            <Text size="footnote" wrap="truncate-end" color={calling ? CALLING : undefined} dimColor={!calling}>
-              {`${short(who)} · ${stateWord(st)}${about && !narrow ? ` · ${about}` : ''}`}
-            </Text>
-          </Box>
-          </Box>
-          </Button>
-          <Box flexGrow={1} />
-          <Box flexShrink={0}><Text dimColor size="footnote" wrap="truncate-end">{when}</Text></Box>
-          {Client && e.surface === 'desktop' && id === sid ? <Box width={3} flexShrink={0} /> /* this one plays from the top */ : null}
-          {Client && e.surface === 'desktop' && id !== sid ? (
-            <Client key={`hear-${id}`} module="./play.ts" props={{ id: `bird:${who.id}`, size: 22, ink: '#3a3a38', glyph: '#d8d8d4', cw: CW_PT, ch: CH_PT, boxW: 3 * CW_PT, boxH: 2 * CH_PT }}
-              width={3} height={2} />
-          ) : null}
-        </Box>
-        {open && seatRoot ? (
-          <Box key={`seat-edit-${id}`} flexDirection="column" gap="sm" paddingX="md" paddingBottom="md">
-            {birdGrid(`seat-${id}`, who.id, pickFor(seatRoot, `seat-${id}`))}
-            {line(`In ${where}`, choice(`mute-${id}`, [['on', 'Sings'], ['off', 'Quiet']], mutedList.includes(seatRoot) ? 'off' : 'on', muteFor(seatRoot, mutedList.includes(seatRoot), `seat-${id}`)), `mute-${id}`)}
-          </Box>
-        ) : null}
-        </Box>
-      )
-    }
-    const others = (
-      <Box key="sessions" flexDirection="column" gap="sm">
-        <Text weight="semibold" size="heading">Sessions <Text dimColor>{String(seats.length + 1)}</Text></Text>
-        <Box flexDirection="column" borderStyle="round" borderColor={CARD} gap={0}>
-          {[
-            ...seats.filter(([, s]) => s.status === 'waiting').map(([id, s]) => sessionRow(id, byId(s.bird)!, projectName(s.root), s.status, s.topic, seatArt.get(s.bird) ?? '', ago(s.at))),
-            sessionRow(sid, bird, project, session, topic, meArt, 'This one'),
-            ...seats.filter(([, s]) => s.status !== 'waiting').map(([id, s]) => sessionRow(id, byId(s.bird)!, projectName(s.root), s.status, s.topic, seatArt.get(s.bird) ?? '', s.status === 'busy' ? 'working' : ago(s.at))),
-          ]}
+    const fam = family === 'liked' && !liked.length ? bird.cat : family ?? bird.cat, seek = fold(wanted)
+    const listed = BIRDS.filter(b => DRAWN_IDS.includes(b.id) && (seek ? fold(`${b.name} ${b.latin}`).includes(seek) : fam === 'liked' ? liked.includes(b.id) : b.cat === fam))
+    const per = Math.max(2, Math.floor(colW / 92)), TW = Math.floor(colW / per) - 8
+    const Field = 'Input' in els ? (els as { Input: any }).Input : undefined
+    const grid = (
+      <Box key="grid-bird" flexDirection="column" gap={pt(10)}>
+        {choice('family', liked.length ? [...FLOCKS, ['liked', 'Favourites']] : FLOCKS, seek ? '' : fam, async v => { family = v as Bird['cat'] | 'liked'; if (wanted) { wanted = ''; fieldNo++ } await redraw() }, colW)}
+        {Field ? <Field key={`find-${fieldNo}`} placeholder="Search a bird" onInput={async (v: string) => { wanted = v; await redraw() }} onSubmit={async (v: string) => { wanted = v; await redraw() }} /> : null}
+        <Box flexDirection="column">
+          {Array.from({ length: Math.ceil(listed.length / per) }, (_, n) => (
+            <Box key={`line-${n}`} flexDirection="row" height={pt(TILE_H + 4)}>
+              {listed.slice(n * per, n * per + per).map(b => {
+                const m = mover(b.id), chosen = b.id === mine.id
+                return (
+                  <Button key={`bird-pick-${b.id}`} plain label={chosen ? `${plain(b)}, chosen` : plain(b)} onPress={() => choose(b)}>
+                    {Svg && m ? <Svg source={tileSvg(m, plain(b), seedOf(b.id), TW, chosen)} alt={plain(b)} width={TW} height={TILE_H} /> : <Text>{plain(b)}</Text>}
+                  </Button>
+                )
+              })}
+            </Box>
+          ))}
+          {listed.length ? null : <Text color={MID}>No bird by that name</Text>}
         </Box>
       </Box>
     )
 
-    // ---- every setting, open, grouped by the question it answers, each group a card
-    const group = (title: string, ...children: RenderChildren[]) => {
-      const rows = children.filter(c => c !== null && c !== undefined && c !== false)
+    // ---- its recordings: hear each, and untick the ones you would rather not hear again
+    const offAll = (offStore as Record<string, number[]> | undefined) ?? {}
+    const takes = ([['done', 'Song'], ['call', 'Call'], ['visit', 'Long']] as [Kind, string][]).flatMap(([kind, word]) => bird[kind].map((secs, i) => {
+      const n = i + 1, key = `${kind}-${n}`, set_ = `${bird.id}:${kind}`, off = offAll[set_] ?? [], kept = !off.includes(n), sound = sonos[key]
+      const flip = async () => {
+        const next = kept ? [...off, n] : off.filter(k => k !== n)
+        if (next.length >= bird[kind].length) { await $.ui.toast(`${plain(bird)} keeps at least one ${word.toLowerCase()}`); return }
+        await $.store.set('takes_off', { ...offAll, [set_]: next })
+        await redraw()
+      }
+      const w = colW - 10 - 32 - 80 - 40 - 34 - 24
       return (
-        <Box key={`g-${title}`} flexDirection="column" gap="sm">
-          <Text weight="semibold" size="heading">{title}</Text>
-          <Box key={`gc-${title}`} flexDirection="column" paddingX="md" paddingY="xs" backgroundColor={CARD} borderStyle="round" borderColor={CARD}>
-            {rows.flatMap((c, i) => i ? [<Box key={`hr-${title}-${i}`} height={1 / CH_PT} backgroundColor="#2e2e2c" />, c] : [c])}
-          </Box>
+        <Box key={`take-${key}`} flexDirection="row" alignItems="center" height={pt(44)} paddingLeft={px(10)} paddingRight={px(8)}>
+          <Box width={px(36)} flexShrink={0}>{playButton(key, 26, 'take', '#403f3b', kept ? '#f7f6f2' : '#8f8d85', `Play ${word} ${n}`)}</Box>
+          <Box width={px(78)} flexShrink={0}><Text color={kept ? undefined : LOW} wrap="truncate-end">{`${word} ${n}`}</Text></Box>
+          <Box flexGrow={1} flexShrink={1}>{Svg && sound && w > 24 ? <Svg source={barsSvg(sound, w, 18, playingKey === key ? accent : kept ? '#8f8d85' : '#4d4c47', CARD, playAt(key))} alt="" width={w} height={18} /> : null}</Box>
+          <Box width={px(38)} flexShrink={0} justifyContent="flex-end"><Text size="footnote" tabular color={kept ? MID : LOW}>{`${Math.round(secs)} s`}</Text></Box>
+          <Box width={px(34)} flexShrink={0} alignItems="center"><Button key={`keep-${key}`} plain label={kept ? `${word} ${n} is sung; leave it out` : `${word} ${n} is left out; sing it again`} onPress={flip}>{Svg ? <Svg source={tickSvg(kept)} alt="" width={18} height={18} /> : <Text>{kept ? 'Kept' : 'Skipped'}</Text>}</Button></Box>
         </Box>
       )
-    }
-    const hushChoice: Choice = hush ? [['0', 'Sing'], ['on', `Until ${clock(hush)}`]] : [['0', 'Off'], ['20', '20 min'], ['60', '1 h']]
-    const settings = [
-      group('This session',
-        birdGrid('bird', bird.id, pickFor(root, 'grid-bird')),
-        line(`In ${project}`, choice('mute', [['on', 'Sings'], ['off', 'Quiet']], muted ? 'off' : 'on', muteFor(root, muted, 'r-mute')), 'mute'),
-      ),
-      group('When it sings', row('when_done'), doneNote(), row('when_helper'), row('when_waiting'), row('min_turn'), row('in_front')),
-      group('Sound', row('volume'), row('presence'), row('motion')),
-      group('Quiet', line('Hush everyone', choice('hush', hushChoice, hush ? 'on' : '0', v => v === 'on' ? undefined : hushFor(Number(v))), 'hush'),
-        row('quiet_hours'), row('quiet_in_calls'), row('quiet_in_focus')),
-      group('Shown', row('notify'), row('show_name')),
-      group('Garden',
-        line('Radio', choice('radio', radio ? [['off', 'Off'], ['on', `Until ${clock(radio.until)}`]] : [['off', 'Off'], ['on', '20 min']], radio ? 'on' : 'off',
-          async v => {
-            if (v === 'on' && !radio) void playRadio($, prefs, 20).catch(() => {})
-            if (v === 'off' && radio) { stopRadio(); await showStatus($) }
-            await redraw()
-          }), 'radio'),
-        garden ? <Text key="garden-now" dimColor size="footnote">{garden}</Text> : null,
-      ),
-    ]
+    }))
+    const voice = (
+      <Box key="voice" flexDirection="column">
+        {title(`${plain(bird)} recordings`)}
+        {card('c-takes', takes.flatMap((r, i) => i ? [rule(`v${i}`), r] : [r]))}
+      </Box>
+    )
 
-    const main = <Box key="main" flexDirection="column" gap="xl">{hero}{voice}{others}</Box>
-    probe.draw = Date.now() - t0
-    holdScroll = { offset: paneOffset, until: Date.now() + 1500 } // every draw: see the ui.scroll hook
-    if (wide) {
-      return (
-        <Box flexDirection="row" gap="xl" alignItems="flex-start">
-          <Box width={mainCols} flexShrink={0} overflow="hidden">{main}</Box>
-          <Box flexDirection="column" gap="xl" flexGrow={1} flexShrink={1}>{settings}</Box>
-        </Box>
-      )
+    // ---- the settings
+    const nights = /^(\d{1,2})(?::\d\d)?-(\d{1,2})(?::\d\d)?$/.exec(current(prefs, 'quiet_hours')), from = nights?.[1] ?? '22', to = nights?.[2] ?? '7'
+    const hourly = (key: string, value: string, pick: (v: string) => unknown) => {
+      const o = Array.from({ length: 24 }, (_, h) => [String(h), `${String(h).padStart(2, '0')}:00`] as const)
+      return Select ? <Select key={key} options={o.map(([v, t]) => ({ value: v, label: t }))} value={String(Number(value))} onSelect={(v: string) => { void pick(v) }} /> : <Text>{`${value}:00`}</Text>
     }
-    return <Box flexDirection="column" gap="xl">{main}{settings}</Box>
+    const sings = group('Sounds', [row('when_done'), row('when_waiting'), row('when_helper'),
+      under('min_turn', 'Ignore tasks under', slide('min_turn', Math.min(120, Number(current(prefs, 'min_turn'))), 0, 120, 5, room, v => set('min_turn', v)), <Text tabular color={MID}>{Number(current(prefs, 'min_turn')) ? `${current(prefs, 'min_turn')} s` : 'None'}</Text>)])
+    const silence = group('Quiet', [
+      beside('quiet_hours', 'Quiet at night', toggle('quiet_hours', !!nights, v => set('quiet_hours', v === 'true' ? '22-7' : ''))),
+      nights ? beside('hours', 'Hours', [hourly('quiet-from', from, v => set('quiet_hours', `${v}-${to}`)), <Text key="to" color={MID}>to</Text>, hourly('quiet-to', to, v => set('quiet_hours', `${from}-${v}`))]) : null,
+      row('quiet_in_calls'), row('quiet_in_focus')])
+    const listen = group('Listening', [row('presence'), row('motion'), row('in_front')])
+    const air = group('Radio', [
+      under('radio', 'Birdsong for', choice('radio', [['0', 'Off'], ['20', '20 min'], ['60', '1 hour'], ['120', '2 hours']], radio ? String(radioFor) : '0', async v => {
+        stopRadio()
+        radioFor = Number(v)
+        if (radioFor) void playRadio($, prefs, radioFor).catch(() => {})
+        else await showStatus($)
+        await redraw()
+      }), radio ? <Text color={MID}>{`until ${clock(radio.until)}`}</Text> : null)])
+    const perched_ = group('On the message box', [row('size'), row('pace'), row('flights'), row('nest'), row('new_bird')])
+    const extras = group('Small surprises', [row('surprises'), row('lands'), row('seeds'), row('visitors'), row('grows'), row('signs')])
+    const seen = group('Alerts', [row('notify'), row('show_name')])
+    const changed = Object.keys((await overrides($))).length > 0
+    const reset = changed ? <Box key="reset" flexDirection="row"><Button key="reset-all" plain dimColor onPress={async () => { await $.store.delete('settings'); await refreshPrefs($, prefs, opts); await redraw() }}>Reset settings</Button></Box> : null
+
+    const stack = (key: string, ...kids: RenderChildren[]) => <Box key={key} width={colC} flexShrink={0} flexDirection="column" gap={pt(22)}>{kids}</Box>
+    probe.draw = Date.now() - t0
+    return (
+      <Box flexDirection="column" gap={pt(18)}>
+        {bar}
+        {many === 1 ? stack('one', sessions, hero, grid, perched_, extras, voice, air, sings, silence, listen, seen, reset) : (
+          <Box key="many" flexDirection="row" gap={GAP} alignItems="flex-start">
+            {many === 3 ? [stack('a', sessions, hero), stack('b', grid, perched_, extras), stack('c', voice, air, sings, silence, listen, seen, reset)] : [stack('a', sessions, hero, voice, air, sings), stack('b', grid, perched_, extras, silence, listen, seen, reset)]}
+          </Box>
+        )}
+      </Box>
+    )
   })
 
   // The person pressed Esc or Stop: they are right there, no need to sing.
@@ -1571,6 +1530,7 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     try {
       const kind = e.origin?.kind
+      void birdSees($, 'sent')
       if (!e.command && (kind === 'composer' || kind === 'bridge')) topic = topicOf(e.text ?? '') || topic
     } catch { /* never in the way */ }
     return next(e)
@@ -1581,17 +1541,11 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // bench only: where the pane's window moves, and who moves it
-  // After each draw of the pane, the app slides it back to the top in jumps of several rows (seen in
-  // the app, 17/12, nobody at the wheel), and the pane draws whenever any session changes. The pane
-  // stays where the person had it: a jump of several rows back to the top is refused (Home too,
-  // shortcut: the wheel flicked hard to the very top as well); a real wheel tick still goes through.
-  on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
-    if (holdScroll && e.offset < holdScroll.offset && e.by < -2 && (e.offset === 0 || Date.now() < holdScroll.until)) {
-      if (probe.on) note(`kept ${holdScroll.offset} (asked ${e.offset})`)
-      return next({ ...e, offset: holdScroll.offset })
-    }
-    paneOffset = e.offset
+  // The person's wheel is never answered with another place. An older version held the page where it was
+  // after each draw, but a scroll itself draws the pane: every fast move upward was refused (Tristan, 22/12).
+  // The jumps to the top it fought came from opening the pane with `focus: true`: the app then keeps the
+  // focused control, the first one, in view at every draw. The pane opens without it.
+  on('ui.scroll', { requestId: PANE }, ($, e, next) => {
     if (probe.on) note(`moved ${e.origin.kind} ${e.offset}/${e.contentRows}`)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1625,6 +1579,7 @@ export const register: Register = (on, options) => {
   on('classic.StopFailure', async ($, e, next) => {
     skipNextDone = true
     reminder?.abort()
+    void birdSees($, 'error')
     if (prefs.whenWaiting !== 'silent') {
       const why = String(e.error ?? 'error').replace(/_/g, ' ')
       void announce($, prefs, 'call', `stopped: ${why}`).catch(() => {})
@@ -1634,12 +1589,17 @@ export const register: Register = (on, options) => {
 
   // Watch where Claude works, to tell projects apart in sessions started in home.
   // Only watches: whatever goes wrong here, the tool call goes on untouched.
+  let sawAt = 0
   on('tool.call', async ($, e, next) => {
     try {
       homeDir ??= (await $.env.get('HOME')) ?? ''
       noteWork(pathsOf(e as unknown as Record<string, unknown>))
+      const what = TOOLS[String(e.tool)]
+      if (what && Date.now() - sawAt > 3500) { sawAt = Date.now(); void birdSees($, what) } // the bird follows the work, not every call
     } catch { /* never in the way of a tool */ }
-    return next(e)
+    const r = await next(e)
+    if (r.isError) void birdSees($, 'error')
+    return r
   }).catch(($, e, next) => next(e))
 
   on('classic.CwdChanged', async ($, e, next) => {
@@ -1671,6 +1631,16 @@ export const register: Register = (on, options) => {
     if (e.status !== 'busy') void touchSeat($).catch(() => {})
     if (e.status !== before) void seatStatus($, e.status, topic).catch(() => {})
     if (!singing && e.status !== before) void perchMood($, e.status === 'busy' ? 'work' : e.status === 'waiting' ? 'call' : 'idle')
+    if (before === 'busy' && e.status === 'idle') {
+      void birdSees($, 'done')
+      const took = turnStart === undefined ? 0 : (await $.clock.now()) - turnStart
+      void (async () => {
+        if (prefs.nest && !skipNextDone) await nestGrows($)
+        await lookAround($, prefs)
+        // after a long task, now and then, a seed falls beside the bird: throw it, or let it eat
+        if (prefs.seeds && took > 90_000 && Date.now() - seedAt > 12 * 60_000 && Math.random() < 0.6) { seedAt = Date.now(); await $.clock.sleep(5000); await birdSees($, 'seed') }
+      })().catch(() => {})
+    }
     if (e.status !== 'busy') await refreshPrefs($, prefs, opts).catch(() => {})
     if (e.status === 'busy') {
       reminder?.abort()
@@ -1740,6 +1710,9 @@ export const register: Register = (on, options) => {
       return { text: [
         '/bird list              all the birds, and which project has which',
         '/bird <name>            give this project another bird',
+        '/bird seed              a seed for it: pick it up and throw it, or let it eat',
+        '/bird fly               a turn over the chat',
+        '/bird sky [off]         let it cross the whole window, far behind the text (an experiment)',
         '/bird play [done | call | visit] [name]   listen',
         '/bird random            a bird no other project has',
         '/bird off | on          mute or unmute this project',
@@ -1747,6 +1720,22 @@ export const register: Register = (on, options) => {
         '/hush [20m | 2h | off]  hush every project for a while',
       ].join('\n') }
     }
+
+    if (word === 'seed' || word === 'feed') { await birdSees($, 'seed'); return { text: `A seed for ${short(bird)}.` } }
+    if (word === 'sky') {
+      const to = fold(rest[0] ?? '')
+      if (to === 'off') {
+        await $.store.set('sky', false); skyOn = false
+        await $.theme.clear(); await stirUp($)
+        return { text: `${short(bird)} stays near the message box.` }
+      }
+      const set = await openSky($)
+      if (!set.isDrawn) { skyOn = false; return { text: `The sky needs the desktop app: ${set.reason}` } }
+      await $.store.set('sky', true)
+      await birdSees($, 'fly')
+      return { text: `${short(bird)} now crosses the whole window when it takes a turn. An experiment: it stands in for the window's background. /bird sky off to stop.` }
+    }
+    if (word === 'fly') { await birdSees($, 'fly'); return { text: `${short(bird)} takes a turn over the chat.` } }
 
     if (word === 'list' || word === 'all') {
       const projects: Projects = ((await $.store.get('projects')) as Projects) ?? {}

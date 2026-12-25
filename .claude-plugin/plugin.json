@@ -1,6 +1,6 @@
 {
   "name": "birds-in-claude",
-  "version": "0.15.52",
+  "version": "0.16.0",
   "description": "A real bird for each project: it sings when Claude is done and comes to your window when Claude needs you.",
   "author": {
     "name": "Tristan Ulrich"
@@ -139,6 +139,52 @@
         "calls",
         "all",
         "none"
+      ]
+    },
+    "size": {
+      "type": "string",
+      "title": "Bird on the message box",
+      "description": "hidden, small, normal or large.",
+      "default": "normal",
+      "options": [
+        "hidden",
+        "small",
+        "normal",
+        "large"
+      ]
+    },
+    "pace": {
+      "type": "string",
+      "title": "Liveliness",
+      "description": "How often it does something while nothing happens: calm, usual or lively.",
+      "default": "usual",
+      "options": [
+        "calm",
+        "usual",
+        "lively"
+      ]
+    },
+    "surprises": {
+      "type": "string",
+      "title": "Surprises and weather",
+      "description": "How often something out of the ordinary happens to it (snow, a gust, a rare visitor): never, rare, usual or often.",
+      "default": "usual",
+      "options": [
+        "never",
+        "rare",
+        "usual",
+        "often"
+      ]
+    },
+    "new_bird": {
+      "type": "string",
+      "title": "New bird",
+      "description": "keep: a project keeps its bird. day: another one every day. session: another one for every session. With two favourites or more, it is one of them.",
+      "default": "keep",
+      "options": [
+        "keep",
+        "day",
+        "session"
       ]
     }
   },

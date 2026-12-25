@@ -1,0 +1,51 @@
+# Photo credits
+
+The photographs in `assets/photos/` come from Wikimedia Commons. Each was cropped, resized and reduced to 256 colours, and keeps the licence of its source. Thank you to every photographer.
+
+- Common blackbird (*Turdus merula*): Andreas Trepte, CC BY-SA 2.5, https://commons.wikimedia.org/wiki/File:Common_Blackbird.jpg
+- Rock dove (*Columba livia*): william_stephens, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Columba_livia_(Rock_Dove,_wild),_Duncansby_Head,_Caithness,_Scotland_1.jpg
+- Common wood pigeon (*Columba palumbus*): Bengt Nyman, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Columba_palumbus_EM1B1397_(27445478998).jpg
+- Eurasian collared dove (*Streptopelia decaocto*): stevem4560, CC BY 4.0, https://commons.wikimedia.org/wiki/File:2022-04-06_Streptopelia_decaocto,_Plovdiv,_Bulgaria_1.jpg
+- Carrion crow (*Corvus corone*): Alexis Lours, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Carrion_crow_2022_04_05_05_02.jpg
+- Common raven (*Corvus corax*): Frank Schulenburg, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Corvus_corax_clarionensis,_Point_Reyes_National_Seashore.jpg
+- Eurasian magpie (*Pica pica*): Alexis Lours, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Eurasian_magpie_2024_03_03_02.jpg
+- Common cuckoo (*Cuculus canorus*): Andy Morffew, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Cuckoo_(51169010335).jpg
+- Great tit (*Parus major*): Frank Vassen, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Great_tit_(Parus_major),_Parc_du_Rouge-Cloitre,_For%C3%AAt_de_Soignes,_Brussels_(26194636951).jpg
+- European robin (*Erithacus rubecula*): Francis C. Franklin, CC BY-SA 3.0, https://commons.wikimedia.org/wiki/File:Erithacus_rubecula_with_cocked_head.jpg
+- Eurasian chaffinch (*Fringilla coelebs*): caroline legg, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Male_Chaffinch_-_Fringilla_coelebs.jpg
+- Eurasian wren (*Troglodytes troglodytes*): Alexis Lours, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Eurasian_wren_2023_12_31_02.jpg
+- European herring gull (*Larus argentatus*): Rhododendrites, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:European_herring_gull_vocalizing_(00170).jpg
+- Eurasian green woodpecker (*Picus viridis*): Ryzhkov Sergey, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:%D0%96%D0%BE%D0%B2%D0%BD%D0%B0_%D0%B7%D0%B5%D0%BB%D0%B5%D0%BD%D0%B0_(Picus_viridis).jpg
+- Red-tailed hawk (*Buteo jamaicensis*): Becky Matsubara, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Red-tailed_Hawk_(45812546121).jpg
+- Golden eagle (*Aquila chrysaetos*): Giles Laurent, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:015_Wild_Golden_Eagle_in_flight_at_Pfyn-Finges_(Switzerland)_Photo_by_Giles_Laurent.jpg
+- Bald eagle (*Haliaeetus leucocephalus*): Andy Morffew, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Bald_eagle_about_to_fly_in_Alaska_(2016).jpg
+- Common nightingale (*Luscinia megarhynchos*): Warrieboy, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Luscinia_megarhynchos_-_Common_nightingale_-_Nachtegaal_(cropped).jpg
+- Song thrush (*Turdus philomelos*): Dion Art, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:%D0%9F%D0%B5%D0%B2%D1%87%D0%B8%D0%B9_%D0%B4%D1%80%D0%BE%D0%B7%D0%B4_%D0%BD%D0%B0_%D0%BF%D0%B5%D0%BD%D1%8C%D0%BA%D0%B5_(Turdus_philomelos),_%D0%91%D0%B8%D1%82%D1%86%D0%B5%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_%D0%BB%D0%B5%D1%81.jpg
+- Woodlark (*Lullula arborea*): Ján Svetlík, CC BY-SA 2.0, https://commons.wikimedia.org/wiki/File:Lullula_arborea_(J%C3%A1n_Svetl%C3%ADk).jpg
+- Eurasian skylark (*Alauda arvensis*): Diliff, CC BY-SA 3.0, https://commons.wikimedia.org/wiki/File:Skylark_2,_Lake_District,_England_-_June_2009.jpg
+- Eurasian blackcap (*Sylvia atricapilla*): Charles J. Sharp, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Eurasian_blackcap_(Sylvia_atricapilla)_male_Drenthe.jpg
+- Hermit thrush (*Catharus guttatus*): Rhododendrites, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Hermit_thrush_(10787).jpg
+- Wood thrush (*Hylocichla mustelina*): Charles J. Sharp, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Wood_thrush_(Hylocichla_mustelina)_Peten.jpg
+- Eurasian golden oriole (*Oriolus oriolus*): Apatura1955, CC0, https://commons.wikimedia.org/wiki/File:Rigogolo-(Oriolus_oriolus)_Lazio,_isola_di_Ventotene_(LT)_19.4.2024_(cropped).png
+- Common hoopoe (*Upupa epops*): Greg Schechter, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Israel._Eurasian_Hoopoe_(6497645007).jpg
+- European goldfinch (*Carduelis carduelis*): Giles Laurent, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:072_Wild_European_goldfinch_at_the_Parc_Jura_vaudois_Photo_by_Giles_Laurent.jpg
+- Tawny owl (*Strix aluco*): Martin Mecnarowski, CC BY-SA 3.0, https://commons.wikimedia.org/wiki/File:Strix_aluco_3_(Martin_Mecnarowski).jpg
+- Eurasian eagle-owl (*Bubo bubo*): Martin Mecnarowski, CC BY-SA 3.0, https://commons.wikimedia.org/wiki/File:Bubo_bubo_3_(Martin_Mecnarowski).jpg
+- Eurasian scops owl (*Otus scops*): Frank Vassen, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Scops_Owl_(Otus_scops),_Kalloni,_Lesvos,_Greece,_19.04.2015_(16773748434).jpg
+- European nightjar (*Caprimulgus europaeus*): Dûrzan cîrano, CC BY-SA 3.0, https://commons.wikimedia.org/wiki/File:%C5%9Eivanxap%C3%AEnok.jpg
+- Common loon (*Gavia immer*): John Picken, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Gavia_immer_-Minocqua,_Wisconsin,_USA_-swimming-8.jpg
+- Eurasian bittern (*Botaurus stellaris*): Francesco Veronesi, CC BY-SA 2.0, https://commons.wikimedia.org/wiki/File:Eurasian_Bittern_-_Torrile_-_Italy_4528_(15409347121).jpg
+- Eurasian curlew (*Numenius arquata*): Andreas Trepte, CC BY-SA 2.5, https://commons.wikimedia.org/wiki/File:Eurasian_Curlew.jpg
+- Common potoo (*Nyctibius griseus*): Gastaldon, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Urutau_na_cidade_03.jpg
+- Bush stone-curlew (*Burhinus grallarius*): Yu Chu Chin, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Burhinus_grallarius_in_Cleland_Wildlife_Park_-_01.jpg
+- Superb lyrebird (*Menura novaehollandiae*): John Manger, CSIRO, CC BY 3.0, https://commons.wikimedia.org/wiki/File:CSIRO_ScienceImage_10356_Superb_Lyrebird.jpg
+- Laughing kookaburra (*Dacelo novaeguineae*): Paulweberphoto, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Laughing_Kookaburra_1.jpg
+- Bare-throated bellbird (*Procnias nudicollis*): Ben Tavener, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Procnias_nudicollis.jpg
+- Screaming piha (*Lipaugus vociferans*): Hector Bottai, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Lipaugus_vociferans_-_Screaming_Piha;_Manaus,_Amazonas,_Brazil.jpg
+- Tūī (*Prosthemadera novaeseelandiae*): Charles J. Sharp, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Tui_(Prosthemadera_novaeseelandiae)_Tiritiri_Matangi.jpg
+- Australian magpie (*Gymnorhina tibicen*): JJ Harrison, CC BY-SA 3.0, https://commons.wikimedia.org/wiki/File:Cracticus_tibicen_hypoleuca_male_domain.jpg
+- Pied butcherbird (*Cracticus nigrogularis*): Vicki Nunn, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Pied_Butcherbird_-_Male_(Cracticus_nigrogularis)_03.JPG
+- Northern mockingbird (*Mimus polyglottos*): Rhododendrites, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Mockingbird_in_Bay_Ridge_(85082).jpg
+- Musician wren (*Cyphorhinus arada*): Hector Bottai, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Cyphorhinus_arada_arada_-_Musician_wren,_Pte._Figueiredo,_Amazonas,_Brazil.jpg
+- Southern ground hornbill (*Bucorvus leadbeateri*): Bernard DUPONT, CC BY-SA 2.0, https://commons.wikimedia.org/wiki/File:Southern_Ground_Hornbill_(Bucorvus_leadbeateri)_male_(12714625605),_crop.jpg
+- Kea (*Nestor notabilis*): Mark Whatmough, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Nestor_notabilis_-Fiordland,_New_Zealand-8b.jpg

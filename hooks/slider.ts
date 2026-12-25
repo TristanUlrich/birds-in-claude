@@ -37,7 +37,8 @@ const SliderControl: ClientModule<any, St> = (p: Slider, s) => {
   // the knob, as one-point rows (the pane has no round boxes at this size)
   for (let y = 0; y < H; y++) {
     const half = Math.sqrt(Math.max(0, r * r - (y + 0.5 - H / 2) ** 2))
-    if (half > 0.3) rows.push({ key: `k${y}`, position: 'absolute', left: (cx - half) * X, top: y * Y, width: half * 2 * X, height: Y, backgroundColor: '#f4f4f1' })
+    const up = y < H / 2 // each line reaches the middle: no seam between two of them
+    if (half > 0.3) rows.push({ key: `k${y}`, position: 'absolute', left: (cx - half) * X, top: (up ? y : H / 2 - 0.5) * Y, width: half * 2 * X, height: (up ? H / 2 - y : y + 1.5 - H / 2) * Y, backgroundColor: '#f4f4f1' })
   }
   return Box({ width: W * X, height: H * Y, children: rows.map(q => Box(q as any)) })
 }

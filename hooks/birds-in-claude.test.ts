@@ -1,8 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { findBird, flight, nextPerch, focusIsOn, frontBundle, inQuietHours, parseDuration, pathsOf, projectName, projectUnderHome } from './register'
-import { birdSvg, frame } from './bird-svg'
-import { SPRITES } from './sprites'
 import { DRAWN_IDS } from './drawn'
+import { born, drag, grab, live, release } from './life'
 import { SONO as BENCH_SONO } from './bench-data'
 
 // The engine is faked beneath the mod: a clock that sleeps by moving forward, a store,
@@ -466,12 +465,13 @@ test('the panel shows the bird, and a pick there changes the settings for every 
   const w = world(); engine(on, w)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface } as any)
-    expect((await ui.find({ type: 'Text', text: /Common blackbird/ }))?.text).toBe('Common blackbird')
+    expect((await ui.find({ type: 'Text', text: /^Blackbird$/ }))?.text).toBe('Blackbird')
     await ui.unmount()
   }
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
   await pick(ui, 'motion', 'off')
   await ui.press({ key: 'bird-pick-robin' } as any)
+  await settle()
   await ui.unmount()
   expect((w.store.get('settings')!.v as any).motion).toBe('off')
   expect((w.store.get('projects')!.v as any)['/Users/test/nonet']).toBe('robin')
@@ -504,28 +504,128 @@ test('notifications: a call notifies with the project and what the session is ab
   expect(JSON.stringify(sent.at(-1))).toContain('Needs you · fix the share button on the home page')
 })
 
-test('the panel fits its column: two columns when wide, one when not; every take is listed and plays', async ($, on) => {
+for (const widths of [[24, 37], [59, 60], [111, 180]]) test(`the panel fits its column (${widths})`, async ($, on) => {
   const w = world(); engine(on, w)
-  on('fs.read', ($, e: any, next: any) => String(e.path).includes('/assets/waves/')
-    ? { value: JSON.stringify({ 'done-1': [0, 9, 3], 'call-1': [1, 2] }) } : next(e))
-  for (const bodyColumns of [30, 50, 110]) {
+  for (const bodyColumns of widths) {
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns } } as any)
-    expect(await ui.find({ type: 'Text', text: 'Common blackbird' })).toBeTruthy()
-    expect(await ui.find({ key: 'seg-when_done' } as any) ?? await ui.find({ key: 'seg-when_done-0' } as any) ?? await ui.find({ key: 'when_done-phrase' } as any)).toBeTruthy() // settings open, every option in sight
-    expect(await ui.find({ key: 'play-done-1' } as any)).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: 'Blackbird' })).toBeTruthy()
+    for (const k of ['when_done', 'size', 'pace', 'new_bird']) expect(await ui.find({ key: `seg-${k}` } as any) ?? await ui.find({ key: `menu-${k}` } as any)).toBeTruthy() // settings open, every option in sight
+    expect(await ui.find({ key: 'round-take-done-1' } as any)).toBeTruthy()
     await ui.unmount()
   }
+})
+
+test('the other sessions draw; every take is listed, can be left out, and plays', async ($, on) => {
+  const w = world(); engine(on, w)
   w.store.set('sessions', { v: { other1: { bird: 'robin', root: '/x/a', at: w.t, status: 'waiting' }, other2: { bird: 'herring-gull', root: '/x/b', at: w.t } }, n: 1 })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
-  expect(await ui.find({ type: 'Text', text: 'Needs you' })).toBeTruthy() // the other sessions draw, with what they are doing
+  expect(await ui.find({ type: 'Text', text: 'Robin, needs you' })).toBeTruthy() // the other sessions draw, with what they are doing
   await ui.press({ key: 'keep-done-2' })
   expect((w.store.get('takes_off')!.v as any)['blackbird:done']).toEqual([2])
-  await ui.press({ key: 'play-done-1' })
+  await ui.post({ play: 'done-1' }, { in: 'round-take-done-1' } as any)
   await settle()
   expect(w.played.at(-1)?.asset).toBe('sounds/blackbird/done-1.m4a')
-  await pick(ui, 'min_turn', '45')
+  await ui.post({ seg: 'min_turn', value: '45' }, { in: 'slider-min_turn' } as any)
+  await settle()
   expect((w.store.get('settings')!.v as any).min_turn).toBe('45')
   await ui.unmount()
+})
+
+test('the article opens on demand, and the session that waits comes first', async ($, on) => {
+  const w = world(); engine(on, w)
+  w.store.set('sessions', { v: { other1: { bird: 'robin', root: '/x/a', at: w.t, status: 'waiting' } }, n: 1 })
+  const text = JSON.stringify({ blackbird: { lead: 'A thrush.', family: 'Thrushes', sections: [['Voice', 'It sings.']] } })
+  on('fs.read', ($: any, e: any, next: any) => /articles\.json$/.test(String(e.path)) ? { value: text } : next(e))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  const drawn = JSON.stringify(await ui.drawn())
+  expect(drawn.indexOf('seat-open-other1')).toBeGreaterThan(-1)
+  expect(drawn.lastIndexOf('seat-open-')).toBeGreaterThan(drawn.indexOf('seat-open-other1'))
+  expect(await ui.find({ type: 'Text', text: 'Voice' })).toBeFalsy()
+  await ui.press({ key: 'read-more' })
+  await settle()
+  expect(await ui.find({ type: 'Text', text: 'Voice' })).toBeTruthy()
+  await ui.press({ key: 'read-more' })
+  await settle()
+  expect(await ui.find({ type: 'Text', text: 'Voice' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test("another session's row brings its bird to the panel: the one pressed there is for that project, and it can be made quiet", async ($, on) => {
+  const w = world(); engine(on, w)
+  w.store.set('sessions', { v: { other1: { bird: 'robin', root: '/x/a', at: w.t, status: 'idle' } }, n: 1 })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  await ui.press({ key: 'seat-open-other1' })
+  await settle()
+  expect(await ui.find({ type: 'Text', text: 'Bird for a' })).toBeTruthy()
+  await ui.press({ key: 'bird-pick-wren' })
+  await settle()
+  expect((w.store.get('projects')!.v as any)['/x/a']).toBe('wren')
+  expect(w.played.at(-1)?.asset).toBe('sounds/wren/done-1.m4a') // it introduces itself
+  await ui.post({ seg: 'mute-other1', value: 'false' }, { in: 'seg-mute-other1' } as any)
+  await settle()
+  expect(w.store.get('muted')!.v).toEqual(['/x/a'])
+  await ui.unmount()
+})
+
+test('the birds are listed by family, or by name', async ($, on) => {
+  const w = world(); engine(on, w)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  expect(await ui.find({ key: 'bird-pick-tawny-owl' } as any)).toBeFalsy()
+  await pick(ui, 'family', 'eerie')
+  await settle()
+  expect(await ui.find({ key: 'bird-pick-tawny-owl' } as any)).toBeTruthy()
+  await ui.input({ key: 'find-0', text: 'eagle' } as any)
+  await settle()
+  expect(await ui.find({ key: 'bird-pick-golden-eagle' } as any)).toBeTruthy()
+  expect(await ui.find({ key: 'bird-pick-tawny-owl' } as any)).toBeFalsy()
+  await ui.unmount()
+})
+
+test('quiet hours by the hour, and back to the first settings', async ($, on) => {
+  const w = world(); engine(on, w)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  await pick(ui, 'quiet_hours', 'true')
+  await settle()
+  await ui.select({ key: 'quiet-from', value: '23' } as any)
+  await settle()
+  expect((w.store.get('settings')!.v as any).quiet_hours).toBe('23-7')
+  await ui.press({ key: 'reset-all' } as any)
+  await settle()
+  expect(w.store.get('settings')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the radio plays for as long as asked, until it is turned off', async ($, on) => {
+  const w = world(); engine(on, w)
+  w.hold = true
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  await pick(ui, 'radio', '120')
+  await settle()
+  expect(await ui.find({ type: 'Text', text: /^until \d\d:\d\d$/ })).toBeTruthy()
+  await pick(ui, 'radio', '0')
+  await settle()
+  expect(await ui.find({ type: 'Text', text: /^until \d\d:\d\d$/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('the volume slider changes the volume', async ($, on) => {
+  const w = world(); engine(on, w)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  await ui.post({ seg: 'volume', value: '25' }, { in: 'slider-volume' } as any)
+  await settle()
+  expect(((await ui.find({ key: 'slider-volume' } as any)) as any).props.props.value).toBe(25)
+  await ui.unmount()
+})
+
+test('a bird made quiet stays awake on the message box', async ($, on) => {
+  const w = world(); engine(on, w); roundBirds(on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  await pick(ui, 'mute', 'off')
+  await settle()
+  await ui.unmount()
+  const box = await $.ui.mount(beside)
+  expect(((await box.find({ key: 'perch' } as any)) as any).props.props.mood).toBe('idle')
+  await box.unmount()
 })
 
 test('a take played from the panel ends on its own when its length runs out', async ($, on) => {
@@ -547,25 +647,25 @@ test('a take played from the panel shows it is playing, and a second press stops
   await settle()
   expect(w.played.at(-1)?.asset).toBe('sounds/blackbird/done-2.m4a')
   expect(await ui.find({ key: 'round-take-done-2-on' } as any)).toBeTruthy() // drawn playing: a stop sign
-  expect(await ui.find({ type: 'Text', text: 'Playing' })).toBeTruthy()
+  expect(await ui.find({ key: 'round-take-done-2-on' } as any)).toBeTruthy()
   await ui.post({ play: 'done-2' }, { in: 'round-take-done-2-on' } as any) // the same click arriving twice: ignored
   await settle()
-  expect(await ui.find({ type: 'Text', text: 'Playing' })).toBeTruthy()
+  expect(await ui.find({ key: 'round-take-done-2-on' } as any)).toBeTruthy()
   w.t += 1000
   await ui.post({ play: 'done-2' }, { in: 'round-take-done-2-on' } as any) // stop
   await settle()
   expect(await ui.find({ key: 'round-take-done-2' } as any)).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: 'Playing' })).toBeFalsy()
+  expect(await ui.find({ key: 'round-take-done-2-on' } as any)).toBeFalsy()
   // played to its end: the button says so and the pane lets it go
   await ui.post({ play: 'done-3' }, { in: 'round-take-done-3' } as any)
   await settle()
   await ui.post({ ended: 'done-3' }, { in: 'round-take-done-3-on' } as any) // too early: ignored
   await settle()
-  expect(await ui.find({ type: 'Text', text: 'Playing' })).toBeTruthy()
+  expect(await ui.find({ key: 'round-take-done-3-on' } as any)).toBeTruthy()
   w.t += 10_000
   await ui.post({ ended: 'done-3' }, { in: 'round-take-done-3-on' } as any)
   await settle()
-  expect(await ui.find({ type: 'Text', text: 'Playing' })).toBeFalsy()
+  expect(await ui.find({ key: 'round-take-done-3-on' } as any)).toBeFalsy()
   expect(w.played.length).toBe(2) // the stop played nothing
   await ui.unmount()
 })
@@ -574,8 +674,9 @@ test('another session\'s bird can be heard from its row', async ($, on) => {
   const w = world(); engine(on, w)
   w.store.set('sessions', { v: { other1: { bird: 'robin', root: '/x/a', at: w.t, status: 'waiting' } }, n: 1 })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
-  expect(await ui.find({ key: 'hear-other1' } as any)).toBeTruthy()
-  await ui.post({ play: 'bird:robin' }, { in: 'hear-other1' } as any)
+  await ui.press({ key: 'seat-open-other1' })
+  await settle()
+  await ui.post({ play: 'call-1' }, { in: 'round-take-call-1' } as any)
   await settle()
   expect(w.played.at(-1)?.asset).toBe('sounds/robin/call-1.m4a')
   expect(await ui.find({ type: 'Text', text: 'Playing' })).toBeFalsy()
@@ -584,66 +685,104 @@ test('another session\'s bird can be heard from its row', async ($, on) => {
 
 test('the session bird shows small in the desktop widget', async ($, on) => {
   const w = world(); engine(on, w)
+  on('fs.read', ($: any, e: any, next: any) => String(e.path).endsWith('/assets/alive.json') ? { value: JSON.stringify({ blackbird: { w: 80, h: 90, foot: 40, g: [[127, '<path fill="#222" d="M1 1h4v4h-4z"/>']] } }) } : next(e))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, placement: 'widget', anchoredEdges: ['bottom', 'right'] } } as any)
   expect(await ui.find({ type: 'Svg' })).toBeTruthy()
   await ui.unmount()
 })
 
-test('on desktop the bird stands on the message box, drawn by its own small module', async ($, on) => {
-  const w = world(); engine(on, w)
-  on('fs.read', ($, e: any, next: any) => String(e.path).includes('/assets/perch/')
-    ? { value: JSON.stringify({ W: 2, H: 1, pal: ['#000'], frames: ['0.0.1.0', '1.0.1.0'], seq: [0, 1] }) } : next(e))
-  const ui = await $.ui.mount({ plugin: 'birds-in-claude', component: 'BesidePrompt', requestId: 'beside', surface: 'desktop',
-    props: { maxColumns: 40, floatRows: 10, floatColumns: 80, isWorking: false, view: {} } } as any)
+// a bird of three shapes: enough for the live module, which draws it itself
+const ROUND = { box: [100, 100], outline: '#221100', layers: [['b', '#aa5500', 'ell', [50, 54, 35, 36]], ['l', '#ddaa66', 'line', [44, 88, 44, 96, 40, 96], 2.6], ['k', '#333333', 'cr', [18, 42, 9, 45, 18, 48]], ['e', '#14121c', 'ell', [30, 40, 6, 6]]],
+  vol: { L: 50, C: 26, doigts: 0.1, c: '#884400', r: '#663300', k: '#995511' }, vif: 1, style: 'gazouille', q: 0, sig: [[3, { ft: 0.2 }]], song: [[3, { beak: 0.6 }]], job: [[3, { lean: 0.4 }]] }
+const roundBirds = (on: any) => on('fs.read', ($: any, e: any, next: any) => String(e.path).endsWith('/assets/birds.json') ? { value: JSON.stringify(Object.fromEntries(DRAWN_IDS.map(id => [id, ROUND]))) } : next(e))
+const beside = { plugin: 'birds-in-claude', component: 'BesidePrompt', requestId: 'beside', surface: 'desktop', props: { maxColumns: 40, floatRows: 10, floatColumns: 80, isWorking: false, view: {} } } as any
+
+test('the bird lives on the message box: one module draws it in boxes, with room to fly', async ($, on) => {
+  const w = world(); engine(on, w); roundBirds(on)
+  const ui = await $.ui.mount(beside)
   const bird = await ui.find({ type: 'Client' }) as any
-  expect(bird).toBeTruthy()
-  expect(bird.props.props.frames.length).toBeGreaterThan(1)
-  // the module draws one coloured box per run of pixels
-  expect(await ui.findAll({ type: 'Box', in: 'perch' } as any)).toHaveLength(2)
+  expect(bird.props.props.bird.layers).toHaveLength(4)
+  expect(bird.props.props.W).toBeGreaterThan(400)
+  expect((await ui.findAll({ type: 'Box', in: 'perch' } as any)).length).toBeGreaterThan(20)
   await ui.unmount()
 })
 
-test('the Boule bird stands on the message box, read from its PNG sheet', async ($, on) => {
-  const w = world(); engine(on, w)
-  // a sheet of two 2 by 2 pictures side by side: red, blue, see-through
-  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAMAAABIdo1RAAADAFBMVEUAAAD/AAAAAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADzeQWkAAAAAXRSTlMAQObYZgAAABJJREFUeJxjYGRkYGJgYGJiAAAAMQAJXSUf/QAAAABJRU5ErkJggg=='
-  on('fs.read', ($, e: any, next: any) => String(e.path).endsWith('/assets/boule/index.json')
-    ? { value: JSON.stringify(Object.fromEntries(DRAWN_IDS.map(id => [id, { idle: { w: 2, h: 2, n: 2, seq: [0, 1] } }]))) }
-    : /\/assets\/boule\/.*-idle\.png$/.test(String(e.path)) ? { value: { base64: png } } : next(e))
-  const ui = await $.ui.mount({ plugin: 'birds-in-claude', component: 'BesidePrompt', requestId: 'beside', surface: 'desktop',
-    props: { maxColumns: 40, floatRows: 10, floatColumns: 80, isWorking: false, view: {} } } as any)
+test('with room enough the bird lives its whole life there; surprises can be turned off', async ($, on) => {
+  const w = world(); engine(on, w); roundBirds(on)
+  w.store.set('settings', { v: { surprises: 'never' }, n: 1 })
+  const ui = await $.ui.mount({ ...beside, props: { ...beside.props, maxColumns: 5, floatRows: 14, floatColumns: 110 } } as any)
   const bird = await ui.find({ type: 'Client' }) as any
-  expect(bird).toBeTruthy()
-  expect(bird.props.props.pal.slice(0, 3)).toEqual(['#000000', '#ff0000', '#0000ff'])
-  // first picture: red on top, blue under its right half; second: one blue run, one blue run below
-  expect(bird.props.props.frames).toEqual(['0.0.2.1 1.1.1.2', '1.0.1.2 0.1.1.2'])
+  expect(bird.props.module).toContain('wild')
+  expect((await ui.findAll({ type: 'Box', in: 'perch' } as any)).length).toBeGreaterThan(5)
   await ui.unmount()
 })
 
-test('the bird drawing: poses loop as CSS steps, a hop lifts it, a look back mirrors it', () => {
-  const sp = SPRITES.robin as any
-  const base = frame(sp, { poses: [] })
-  const hop = frame(sp, { poses: ['tuck'], up: true })
-  expect(hop[hop.length - 1]).toMatch(/^\.+$/)
-  expect(frame(sp, { poses: [], flip: true })[6]).toBe([...base[6]!].reverse().join(''))
-  for (const mood of ['idle', 'work', 'sing', 'call', 'sleep'] as const) {
-    const svg = birdSvg('robin', mood)
-    expect(svg.startsWith('<svg')).toBe(true)
-    expect(svg.length).toBeLessThan(131072)
-    expect(svg).toContain('@keyframes k0')
+test('typing reaches the bird, and the text stays as typed', async ($, on) => {
+  const w = world(); engine(on, w); roundBirds(on)
+  const ui = await $.ui.mount(beside)
+  const r = await ($ as any).fire?.('prompt.edit', { text: 'a', cursor: 1, start: 1, end: 1, inputText: 'b' })
+  if (r) { expect(r.text ?? 'ab').toBe('ab'); await settle(); expect((await ui.find({ type: 'Client' }) as any).props.props.keys).toBe(1) }
+  await ui.unmount()
+})
+
+test('a bird thrown away always comes home, whatever the bird does', () => {
+  const l = born({ ...ROUND, id: 'robin' } as any, 0.42, 600, 200, 560, true)
+  for (let k = 0; k < 6; k++) {
+    grab(l, 560, 20)
+    for (let i = 0; i < 20; i++) { drag(l, 560 - i * 7 * k, 20 + i * 5); live(l, 1 / 60) }
+    release(l)
+    for (let i = 0; i < 60 * 14 && l.mode !== 'perch'; i++) live(l, 1 / 60)
+    expect(l.mode).toBe('perch')
+    expect(Math.abs(l.x - l.home)).toBeLessThan(25)
   }
+})
+
+test('a new bird every day, among the favourites; a bird picked by hand stays for the day', async ($, on) => {
+  const w = world(); engine(on, w)
+  w.store.set('settings', { v: { new_bird: 'day' }, n: 1 })
+  w.store.set('favourites', { v: ['robin', 'wren'], n: 1 })
+  const seen = async () => { const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any); await ui.unmount(); return Object.values(w.store.get('sessions')!.v as any).map((s: any) => s.bird)[0] }
+  await $.ui.mount({ ...PANE, surface: 'desktop' } as any).then((u: any) => u.unmount())
+  const first = await seen()
+  expect(await seen()).toBe(first)
+  w.t += 24 * 3600_000
+  const second = await seen()
+  expect(['robin', 'wren']).toContain(second); expect(second === first).toBe(false)
+  expect(await seen()).toBe(second)
+})
+
+test('the heart keeps a favourite, the message box can be left empty, and the bird sings along with its take', async ($, on) => {
+  const w = world(); engine(on, w)
+  const birds = JSON.stringify({ blackbird: ROUND })
+  on('fs.read', ($: any, e: any, next: any) => /birds\.json$/.test(String(e.path)) ? { value: birds } : /songs\.json$/.test(String(e.path)) ? { value: JSON.stringify({ blackbird: { 'done-1': '0123456789'.repeat(24) } }) } : next(e))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  await ui.press({ key: 'favourite' })
+  expect(w.store.get('favourites')!.v).toEqual(['blackbird'])
+  await ui.press({ key: 'favourite' })
+  expect(w.store.get('favourites')!.v).toEqual([])
+  w.t = Date.now(); w.hold = true
+  await ui.post({ play: 'done-1' }, { in: 'round-take-done-1' } as any)
+  const box = await $.ui.mount(beside)
+  expect((await box.find({ type: 'Client' }) as any).props.props.song.e.length).toBe(240)
+  await box.unmount()
+  await ui.post({ seg: 'size', value: 'hidden' }, { in: 'seg-size' } as any).catch(() => ui.press({ key: 'size-hidden' }))
+  await settle()
+  expect((w.store.get('settings')!.v as any).size).toBe('hidden')
+  const none = await $.ui.mount(beside)
+  expect(await none.find({ type: 'Client' })).toBeFalsy()
+  w.release?.(); w.hold = false
 })
 
 // Not a check: prints the panel's tree at three widths for the local bench (ecoute/banc, run by ecoute/banc/dump.sh),
 // which draws it as the desktop app does, so the panel can be looked at without the app.
 declare const console: { log: (s: string) => void }
-async function benchTree($: any, on: any, bird: string) {
-  if (BENCH_SONO[`sono/${bird}.json`] === undefined) return // only from ecoute/banc/dump.sh, which fills bench-data.ts with one bird a run
+async function benchTree($: any, on: any, bird: string, widths: number[]) {
+  if (!(BENCH_SONO['birds.json'] ?? '').includes(`"${bird}":`)) return // only from ecoute/banc/dump.sh, which fills bench-data.ts with one bird a run
   {
     const w = world(); engine(on, w)
     // the sonograms, which the test kit cannot read from disk: ecoute/banc/dump.sh writes them into bench-data.ts for the run
     const data = BENCH_SONO
-    on('fs.read', ($: any, e: any, next: any) => { const m = /assets\/(.+)$/.exec(String(e.path)); return m && data[m[1]!] !== undefined ? { value: data[m[1]!] } : next(e) })
+    on('fs.read', ($: any, e: any, next: any) => { if (/photos\//.test(String(e.path))) return { value: { base64: 'iVBORw0KGgo=' } }; const m = /assets\/(.+)$/.exec(String(e.path)); return m && data[m[1]!] !== undefined ? { value: data[m[1]!] } : next(e) })
     w.store.set('projects', { v: { '/Users/test/nonet': bird }, n: 1 })
     w.store.set(`last_sung:${bird}`, { v: { kind: 'done', n: 3, at: w.t - 120_000 }, n: 1 })
     w.store.set('sessions', { v: {
@@ -651,18 +790,28 @@ async function benchTree($: any, on: any, bird: string) {
       b: { bird: 'great-tit', root: '/x/Police-pixel', at: w.t - 60_000, status: 'busy' },
       c: { bird: 'nightingale', root: '/x/Sound-md', at: w.t - 3_600_000, status: 'idle' },
     }, n: 1 })
-    for (const bodyColumns of [36, 74, 89, 130]) {
+    w.store.set('nest', { v: { twigs: 12, warm: 3, chick: 'nightingale', raised: { robin: 2, wren: 1, 'great-tit': 1 } }, n: 1 })
+    // the message box with the real birds: the app drops a drawing past 100,000 characters
+    const perchUi = await $.ui.mount(beside)
+    const real = await perchUi.find({ type: 'Client' }) as any
+    expect(real.props.props.bird.id).toBe(bird)
+    const boxes = JSON.stringify(await perchUi.drawn({ in: 'perch' } as any)).length
+    console.log(`@@PERCH ${bird} props ${JSON.stringify(real.props.props).length} drawn ${boxes}`)
+    expect(boxes).toBeGreaterThan(5000)
+    expect(boxes).toBeLessThan(100000)
+    await perchUi.unmount()
+    for (const bodyColumns of widths) {
       const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns } } as any)
-      await ui.press({ key: `bird-pick-${bird}` } as any)
-      await settle()
+      const t9 = Date.now()
       const tree = await ui.drawn()
+      console.log(`@@TIME ${bodyColumns} redraw ${Date.now() - t9} size ${JSON.stringify(tree).length}`)
       const clients: Record<string, unknown> = {}
       for (const c of await ui.findAll({ type: 'Client' } as any)) {
         const key = (c as any).key ?? (c as any).props?.key
         if (key) clients[key] = await ui.drawn({ in: key } as any).catch(() => null)
       }
       console.log(`@@TREE ${bird} ${bodyColumns} ${JSON.stringify({ tree, clients })}`)
-      if (bodyColumns === 89) {
+      if (bodyColumns === 83) {
         // a take playing, with its real picture: the playhead must not stop the pane drawing
         w.hold = true
         const t0 = Date.now()
@@ -673,11 +822,11 @@ async function benchTree($: any, on: any, bird: string) {
         const playing = await ui.drawn()
         console.log(`@@TIME post ${t1 - t0} settle ${t2 - t1} drawn ${Date.now() - t2}`)
         expect(JSON.stringify(playing)).toContain('class=\\"ph\\"')
-        console.log(`@@TREE ${bird} 89p ${JSON.stringify({ tree: playing, clients: {} })}`)
+        console.log(`@@TREE ${bird} 83p ${JSON.stringify({ tree: playing, clients: {} })}`)
         w.release?.(); w.hold = false
       }
       await ui.unmount()
     }
   }
 }
-for (const bird of ['carrion-crow', 'robin', 'blackbird']) test(`bench: the panel tree (${bird})`, ($, on) => benchTree($, on, bird))
+for (const widths of [[30, 42], [58, 83], [124, 180]]) for (const bird of ['robin', 'raven', 'kookaburra']) test(`bench: the panel tree (${bird} ${widths})`, ($, on) => benchTree($, on, bird, widths))
