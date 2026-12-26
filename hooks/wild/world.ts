@@ -1584,7 +1584,7 @@ export function world(birds, o) {
   a.soft = false;
  }
  const repos = a => between(40, 105) * (MANIERES[a.kind]?.calme ?? 1) * (0.65 + 0.7 * a.soul.calme) * pace * (w.sky.kind ? 0.35 : w.sky.deep > 3 || w.sky.wet > 0.3 ? 0.6 : 1) * (w.actors.length > 1 ? 0.4 : 1);
- const SIMPLE = new Set(['cherche', 'toilette', 'soleil', 'dort', 'marmonne', 'lit', 'chante', 'perche', 'descend', 'longe', 'bord', 'piquenez', 'grattouille', 'equilibre', 'installe', 'pattes', 'echo', 'patteglisse', 'unoeil', 'rentretete', 'boit', 'bain', 'abrite', 'sebroue', 'frissonne', 'flocon', 'tientbon']);
+ const SIMPLE = new Set(['cherche', 'toilette', 'soleil', 'dort', 'marmonne', 'lit', 'chante', 'perche', 'descend', 'longe', 'bord', 'piquenez', 'grattouille', 'equilibre', 'installe', 'reve', 'vise', 'coince', 'voix', 'dessous', 'pattes', 'echo', 'patteglisse', 'unoeil', 'rentretete', 'boit', 'bain', 'abrite', 'sebroue', 'frissonne', 'flocon', 'tientbon']);
  function choose(a) {
   const L = [],
    simple = w.actors.length < 2 && a.level === 0 && odds(0.75);

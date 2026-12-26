@@ -151,7 +151,7 @@ function tailEnd(r: Rig, tail: number, bodyOf: (x: number, y: number) => number[
 
 function posed(r: Rig, p: Pose, u: number): Shape[] {
   const sq = p.sq > 0.16 ? 0.16 + (p.sq - 0.16) * 0.45 : p.sq // it may crouch, never turn into a pancake
-  const b = r.b, sx = 1 + sq + p.puff, sy = 1 - sq + p.puff * 0.7, beak = p.beak * r.long, out: Shape[] = []
+  const b = r.b, puff = p.puff > 0.1 ? 0.1 + (p.puff - 0.1) * 0.5 : p.puff, sx = 1 + sq + puff, sy = 1 - sq + puff * 0.7, beak = p.beak * r.long, out: Shape[] = []
   const T = TURN + (1 - TURN) * p.turn, [fxx, fyy] = r.feet, cy = fyy + (r.c[1] - fyy) * sy
   const place = (x: number, y: number): number[] => { // rolls round its own middle, then turned over for the other side
     let q = p.roll ? rot(x, y, r.c[0], cy, p.roll) : [x, y]

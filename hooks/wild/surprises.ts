@@ -1,4 +1,5 @@
 // @ts-nocheck: number work on small records, written by a script from the workbench where the bird's life is made.
+import { stepping } from "../life";
 import { inventions } from "./inventions";
 import { amis } from "./friends";
 import { fete } from "./party";
@@ -76,8 +77,8 @@ export function surprises(w, h) {
    const d = x - l.x;
    l.x += Math.sign(d) * Math.min(Math.abs(d), v / 60);
    l.home = a.goal = l.x;
-   l.to.marche = Math.abs(d) > 2 ? .7 : 0;
-   l.p.pas = (l.p.pas ?? 0) + .25;
+   l.to.marche = Math.abs(d) > 2 ? 1 : 0;
+   stepping(l, (l.face ? 1 : -1) * Math.sign(d) * v, 1 / 60);
    yield 1 / 60;
   }
   l.to.marche = 0;
@@ -495,7 +496,7 @@ export function surprises(w, h) {
    for (let k = 0; k < 18; k++) {
     const x = a.l.x + s * fort * 0.5;
     if (Math.abs(x - x0) < 22 && x > LO && x < HI && !taken(a, x, 0)) a.l.x = a.l.home = a.goal = x;
-    a.l.p.pas = (a.l.p.pas ?? 0) + 0.2;
+    stepping(a.l, fort * 12.5, 0.04);
     if (k % 6 === 0) F.eclats(a.l.x - s * 8, 1, 1, '#8f8d85', 24);
     yield 0.04;
    }

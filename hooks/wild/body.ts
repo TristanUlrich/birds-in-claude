@@ -26,10 +26,25 @@ Object.assign(G, {
  tendloreille: () => [[0.45, { ft: -0.45, sq: -0.13, lean: 0.42, tail: 0.4 }], [1.3, { gx: 0.4 }], [0.35, { ft: 0.3, lean: 0.1, tail: 0.1 }], [1.1, {}], [0.4, ZERO]],
  patteglisse: () => [[0.9, { lid: 0.4, sq: 0.06, puff: 0.05 }], [0.1, { sway: 0.42, une: 1, rond: 1, lid: 0, sq: 0.14 }], [0.3, { wing: 1, fly: 0.7, beats: 1, sway: 0.24, tail: 0.6 }], [0.3, { sway: -0.22 }], [0.26, { hop: 5, une: 0, fly: 0, beats: 0, sway: 0.06, wing: 0.4 }], [0.18, { sq: 0.18, wing: 0.1, sway: 0, tail: 0 }], [0.8, { sq: -0.04, wing: 0 }], [0.4, { turn: 1, rond: 0 }], [0.8, { gx: -0.6 }], [0.4, { turn: 0.1, ft: 0.26, lid: 0.5, gx: 0 }], [0.9, {}], [0.4, ZERO]],
  unoeil: () => [[0.8, { lid: 0.7, puff: 0.08, fy: 3, rentre: 1, dy: 5, sq: 0.05 }], [2.6, { lid: 1, puff: 0.12, fy: 5, sq: 0.08 }], [0.35, { lid: 0.42 }], [0.6, { gx: 0.9 }], [0.8, { gx: -0.9 }], [0.4, { gx: 0, lid: 0.7 }], [2.4, { lid: 1 }], [0.4, { lid: 0.2, sq: -0.04, rentre: 0, dy: 0 }], [0.4, { ...ZERO, puff: 0.04 }], [0.5, { shk: 0.5 }], [0.25, { shk: 0, puff: 0 }]],
+ endort: () => [[0.7, { lid: 0.6, puff: 0.06, fy: 3 }], [0.9, { lid: 1, puff: 0.11, fy: 5, sq: 0.07, rentre: 1, dy: 5 }], [1.6, {}]],
+ revevol: () => [...rep(3, [0.13, { wing: 0.42 }], [0.15, { wing: 0.08 }]), [0.7, { wing: 0 }], [0.2, { gx: 0.4, ft: 0.06 }], ...rep(5, [0.1, { wing: 0.62, sq: 0.03 }], [0.11, { wing: 0.12, sq: 0.08 }]), [0.5, { wing: 0, ft: 0 }]],
+ revever: () => [[0.3, { beak: 0.3 }], [0.16, { beak: 0 }], [0.24, { beak: 0.35 }], [0.16, { beak: 0 }], [0.9, { ft: -0.12, fy: 8 }], [0.14, { fy: 5, beak: 0.4 }], [0.13, { beak: 0 }], [0.13, { beak: 0.3 }], [0.13, { beak: 0 }], [0.8, { ft: 0.06 }]],
+ revepeur: () => [[0.5, { trem: 0.5 }], [0.3, { sway: 0.09, trem: 0 }], [0.3, { sway: -0.09 }], [0.4, { trem: 0.9, wing: 0.2 }], [0.3, { trem: 0, wing: 0, sway: 0 }]],
+ reveille: () => [[0.5, { lid: 0.45, rentre: 0, dy: 0 }], [0.4, { gx: -0.7 }], [0.5, { gx: 0.7 }], [0.12, { lid: 1 }], [0.14, { lid: 0.2 }], [0.4, { ...ZERO, gx: 0, puff: 0.05 }], [0.5, { shk: 0.6 }], [0.25, { shk: 0, puff: 0 }]],
+ vise: r => [[0.3, { ft: 0.1, gx: -0.5 }], [0.45, { lean: 0.34, sq: 0.13, ft: -0.05, tail: 0.32, rond: 1, gx: 0 }], [0.5, {}], ...rep(3 + (r() * 2 | 0), [0.11, { sway: 0.07, tail: 0.44 }], [0.11, { sway: -0.07, tail: 0.24 }]), [0.35, { sway: 0, sq: 0.18, lean: 0.4 }]],
+ renonce: () => [[0.5, { sq: 0.05, lean: 0.1, rond: 0, tail: 0.05 }], [0.5, { ft: 0.24, gy: -1, lid: 0.3 }], [0.7, { turn: 0.8, gx: 0.6 }], [0.5, { ...ZERO, lid: 0.3 }], [0.3, { lid: 0 }]],
+ ailecoincee: () => [[0.25, { sq: 0.12 }], [0.4, { sq: -0.08, wing: 1, lid: 0.7, ft: 0.16 }], [0.5, { trem: 0.4 }], [0.35, { trem: 0, sq: 0, wing: 0.78, lid: 0, ft: 0 }], [0.7, {}], [0.35, { turn: 1.5, fx: 6, gx: 0.8 }], [0.6, { rond: 1 }]],
+ pousseaile: () => [[0.22, { turn: 1.8, fx: 10, fy: 4, rond: 0 }], [0.16, { fx: 13, fy: 8, wing: 0.5 }], [0.4, { wing: 0.12 }], [0.45, { turn: 0.6, fx: 2, fy: 0 }]],
+ ressort: () => [[0.09, { wing: 0.95, sway: 0.05 }], [0.12, { wing: 0.72, sway: 0, rond: 1 }], [0.6, { turn: 1.5, fx: 6 }]],
+ prendsouffle: () => [[0.3, { sq: 0.08, ft: -0.06 }], [0.5, { sq: -0.11, puff: 0.1, ft: 0.3, lean: -0.1, lid: 0.3 }], [0.35, {}]],
+ couac: () => [[0.09, { beak: 1, ft: 0.5, sq: -0.15 }], [0.16, { beak: 0.15 }], [0.1, { sq: 0.1, ft: 0.05, puff: 0, beak: 0, lean: 0, rond: 1, lid: 0 }], [0.9, {}], [0.3, { gx: 0.9 }], [0.5, { gx: -0.9 }], [0.3, { gx: 0 }]],
+ gorgeclaire: () => [[0.3, { ft: -0.2, fy: 4, rond: 0 }], ...rep(2, [0.11, { beak: 0.4, sq: 0.07, ft: -0.28 }], [0.18, { beak: 0, sq: 0, ft: -0.16 }]), [0.35, { ft: 0.12, fy: 0, sq: -0.05 }]],
+ colleloreille: () => [[0.3, { ft: -0.3, gy: 1 }], [0.6, { lean: 0.52, ft: 0.62, sq: 0.1, tail: 0.4, gy: 0, turn: 0.5 }], [0.9, { lid: 0.5 }], [0.3, { lid: 0.1, gx: 0.7 }], [0.7, {}]],
+ toque: () => [[0.3, { lean: 0.4, ft: -0.25, gx: 0, turn: 0, lid: 0 }], ...rep(2, [0.09, { lean: 0.66, ft: -0.34, fy: 5 }], [0.13, { lean: 0.42, fy: 0 }]), [0.35, { lean: 0.34 }]],
  rentretete: () => [[0.8, { puff: 0.12, fy: 5, sq: 0.04, ft: -0.05 }], [0.5, { fy: 11, sq: 0.05, puff: 0.2, rentre: 1, dy: 5, lid: 0.35 }], [0.5, { trem: 0.5 }], [1.9, { trem: 0, lid: 0.6 }], [0.35, { gx: 0.8, lid: 0.2 }], [1.4, { gx: 0, lid: 0.8 }], [0.4, { fy: 0, dy: 0, sq: -0.09, rentre: 0, lid: 0, puff: 0.06 }], [0.6, { shk: 0.9 }], [0.3, { ...ZERO, shk: 0 }]]
 });
 export function corps(X, h) {
- const { w, F, S, r, between, odds, one, act, turn, side, note, sat, W, LO, HI, nx, here, bout, taken } = h;
+ const { w, F, S, r, between, odds, one, act, turn, side, note, sat, W, LO, HI, nx, here, bout, taken, free, clear, day, night } = h;
  const { scene, cote, front, dans, bouffee, mene } = h,
   calme = a => a.level === 0 && !w.sky.busy && S.deep < 2,
   RB = 15;
@@ -299,7 +314,79 @@ export function corps(X, h) {
   X[n].w = a => calme(a) ? 0.55 * p() * (a.grown < 1 ? 1.4 : 1) : 0;
   X[n].rare = undefined;
  }
- const PETITS = ['installe', 'pattes', 'echo', 'patteglisse', 'unoeil', 'rentretete'];
+ const PETITS = ['installe', 'pattes', 'echo', 'patteglisse', 'unoeil', 'rentretete', 'reve', 'vise', 'coince', 'voix', 'dessous'];
+ const suite = (...L) => L.flatMap(n => typeof n === 'string' ? G[n](r) : [n]);
+ function* bond(a, x, h, d) {
+  const l = a.l;
+  a.goal = l.home = x;
+  yield* act(a, [...suite('vise'), [0.1, { sq: 0.26 }], [d, {
+   hop: h,
+   by: (x - l.x) / (l.k / 0.42),
+   sq: -0.14,
+   wing: 1,
+   lean: 0.22,
+   tail: 0.3
+  }], [0.14, { sq: 0.26, wing: 0.5, lean: 0.1 }], [0.3, { ...ZERO, rond: 0 }]]);
+  a.goal = l.home = l.x;
+ }
+ const poursuit = (a, x) => {
+  const q = free(a, x);
+  return q === null || !clear(a, q) ? null : q;
+ };
+ scene('reve', "on", 420, () => night() ? 1.6 : 0.8, null, [['vol', 1.3, function* (a) {
+  yield* act(a, suite('endort', 'revevol', ...(odds(0.5) ? [[0.9, {}], 'revevol'] : []), [1, {}], 'reveille'));
+  sat(a, 'fatigue', 0.3);
+ }], ['ver', 1.2, function* (a) {
+  yield* act(a, suite('endort', 'revever', [0.6, {}], 'reveille'));
+  yield* act(a, 'penche');
+  yield* act(a, 'soupir');
+ }], ['peur', 0.9, function* (a) {
+  yield* act(a, suite('endort', 'revepeur', [0.5, {}], 'revepeur', [0.05, { lid: 0, rentre: 0, dy: 0, fy: 0, puff: 0 }], 'sursaut'));
+  yield 0.6;
+  yield* act(a, 'penche');
+  yield* act(a, 'soupir');
+ }]]);
+ scene('vise', "on", 480, () => 0.9, null, [['petit', 1.3, function* (a) {
+  a.l.face = cote(a) > 0 ? 1 : 0;
+  const x = poursuit(a, a.l.x + front(a) * 9);
+  if (x === null) return yield* act(a, suite('vise', 'renonce'));
+  yield* bond(a, x, 4, 0.26);
+  yield 0.35;
+  yield* act(a, 'fier');
+ }], ['grand', 1.2, function* (a) {
+  const s = cote(a),
+   x = poursuit(a, a.l.x + s * between(62, 90));
+  a.l.face = s > 0 ? 1 : 0;
+  if (x === null) return yield* act(a, suite('vise', 'renonce'));
+  yield* bond(a, x, 26, 0.62);
+  yield 0.3;
+  yield* act(a, 'joie');
+ }], ['renonce', 0.8, function* (a) {
+  yield* act(a, suite('vise', [0.5, { sq: 0.06, tail: 0.1 }], 'vise', 'renonce'));
+ }]]);
+ scene('coince', "on", 600, () => 0.7, null, [['pousse', 1.4, function* (a) {
+  yield* act(a, suite('ailecoincee', 'pousseaile', [0.5, {}], 'ressort', 'pousseaile', [0.8, { wing: 0.06 }], [0.4, { ...ZERO }]));
+  yield* act(a, 'fier');
+ }], ['secoue', 1, function* (a) {
+  yield* act(a, suite('ailecoincee', 'pousseaile', [0.5, {}], 'ressort', [0.2, { turn: 0, fx: 0, gx: 0, rond: 0 }], 'sesecoue', [0.3, { ...ZERO }]));
+  yield* act(a, 'soupir');
+ }]]);
+ scene('voix', "on", 480, () => day() ? 0.8 : 0.2, null, [['deraille', 1.4, function* (a) {
+  yield* act(a, suite('prendsouffle', 'couac', 'gorgeclaire', [0.4, {}], 'prendsouffle', [0.2, { puff: 0, lid: 0, lean: 0 }], 'cri', [0.3, {}], 'fier'));
+ }], ['tantpis', 1, function* (a) {
+  yield* act(a, suite('prendsouffle', 'couac', 'gorgeclaire', 'prendsouffle', 'couac', [0.2, { rond: 0 }], 'innocent'));
+ }]]);
+ scene('dessous', "on", 540, () => 0.7, null, [['rien', 1.1, function* (a) {
+  yield* act(a, suite('colleloreille', 'toque', 'colleloreille', 'renonce'));
+ }], ['repond', 1.2, function* (a) {
+  yield* act(a, suite('colleloreille', 'toque', 'colleloreille'));
+  a.l.v.lift = 60;
+  a.l.v.sq = -2.4;
+  yield 0.12;
+  yield* act(a, 'sursaut');
+  yield 0.4;
+  yield* act(a, 'penche');
+ }]]);
  scene('installe', "on", 200, () => 1, null, [['poule', 1, function* (a) {
   yield* act(a, 'installe');
   sat(a, 'fatigue', 0.2);

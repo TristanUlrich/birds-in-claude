@@ -1,4 +1,5 @@
 // @ts-nocheck: number work on small records, written by a script from the workbench where the bird's life is made.
+import { stepping } from "../life";
 import * as B from "./cat";
 import { G } from "./gestures";
 const TAU = Math.PI * 2,
@@ -896,7 +897,7 @@ export function amis(X, h) {
      const v = Math.min(260, Math.max(60, Math.abs(d) / Math.max(0.1, T - 0.08)));
      a.l.x = a.l.home = a.goal = a.l.x + Math.sign(d) * Math.min(Math.abs(d), v / 60);
      a.hold = { marche: 1, lean: 0.14, ft: 0.36, gy: -1, wing: v > 170 ? 0.6 : 0.2 };
-     a.l.p.pas = (a.l.p.pas ?? 0) + 0.3;
+     stepping(a.l, (a.l.face ? 1 : -1) * Math.sign(d) * v, 1 / 60);
     } else a.hold = { ft: 0.42, gy: -1, sq: T < 0.16 ? 0.14 : 0, gx: 0 };
     yield 1 / 60;
     continue;

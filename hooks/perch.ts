@@ -5,7 +5,7 @@
 // turn of the clock, or it would judder; the pose some twenty times a second, in a lighter drawing while it moves.
 import type { ClientModule } from 'claude-code'
 import { draw, keyOf, steps, REST, type Bird, type Picture } from './boule'
-import { arrive, beat, born, drag, drop, flyTo, gone, grab, high, live, outing, play, react, release, shown, sign as signs, sings, stirs, twig as fetch, typed, GESTURES, type Ledge, type Life, type Mood } from './life'
+import { arrive, beat, born, drag, drop, flyTo, gone, grab, high, live, outing, play, react, release, shown, sign as signs, sings, twig as fetch, typed, GESTURES, type Ledge, type Life, type Mood } from './life'
 import { bug, nest as nestOf, seed, sign, twig, type Dot, type Nest } from './things'
 
 export type PerchProps = {
@@ -23,7 +23,7 @@ export type PerchProps = {
   signs?: boolean; land?: boolean; trips?: number // small signs over its head; whether it may stand on the lines of the chat; how often it flies about of itself, 0 never
 }
 /** A bird on the screen: its life, and the picture last drawn of it. */
-export type Actor = { l: Life; loss: number; key: string; pic: Picture | null; seen: Map<string, Picture>; at: number; stir: number }
+export type Actor = { l: Life; loss: number; key: string; pic: Picture | null; seen: Map<string, Picture>; at: number }
 type Own = {
   me: Actor; guest: Actor | null; visit: string; leaving: boolean; id: string; keys: number; back: number; ev: number; at: number; last: number; pace: number; song: number; land: string
   slow: number; trips: number; down: number[] | null; downAt: number; twigs: number; due: number; shownNest: Nest | undefined; nest: Nest | undefined; seedTrack: number[][]; nestKey: string; nestDots: Dot[]
@@ -33,7 +33,7 @@ const owns = new WeakMap<object, Own>()
 // hair later and end a hair further, so two that touch always round to the same screen pixel.
 const LATE = 0.06, MORE = 0.1
 const r3 = (n: number) => Math.round(n * 1000) / 1000
-export const actor = (l: Life): Actor => ({ l, loss: 0, key: '', pic: null, seen: new Map(), at: 0, stir: -9 })
+export const actor = (l: Life): Actor => ({ l, loss: 0, key: '', pic: null, seen: new Map(), at: 0 })
 /** Where the nest is, seen from the left: at the right end of the message box. */
 export const nestAt = (W: number, edge: number, k: number) => W - edge - 30 * k / 0.42
 
@@ -42,12 +42,11 @@ export function picture(q: Actor, u: number, least = 0, most = 200): Picture {
   const { l } = q
   if (!q.loss) for (q.loss = 2; q.loss < 5 && draw(l.b, steps({ ...REST, tail: l.b.q }, u), u, least, q.loss).rects.length > most * 5;) q.loss++
   const quick = l.mode !== 'perch', small = quick ? Math.round((1 - 0.52 * l.far) * 12) / 12 : 1
-  if (quick || stirs(l) || l.air) q.stir = l.t
-  const lite = Math.max(least, quick ? 2 : l.t - q.stir < 0.25 ? 1 : 0), v = r3(u * small)
+  const lite = Math.max(least, quick ? 2 : 0), v = r3(u * small)
   const pose = steps(shown(l), v), key = `${keyOf(pose)}|${lite}|${v}`
   if (key !== q.key || !q.pic) {
     let got = q.seen.get(key)
-    if (!got) { let g = q.loss; got = draw(l.b, pose, v, lite, g); while (got.rects.length > most * 5.75 && g < 8) got = draw(l.b, pose, v, lite, ++g) // a rare pose that would cost more gives up more
+    if (!got) { let g = q.loss; got = draw(l.b, pose, v, lite, g); while (got.rects.length > most * 7.5 && g < 8) got = draw(l.b, pose, v, lite, ++g) // a rare pose that would cost more gives up more
       if (q.seen.size > 300) q.seen.clear(); q.seen.set(key, got) }
     q.key = key; q.pic = got
   }

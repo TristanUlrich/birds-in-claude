@@ -5,6 +5,7 @@ import { BIRDS, type Bird } from './birds'
 import type { Mood } from './life'
 import { DRAWN_IDS } from './drawn'
 import { segMin } from './seg'
+import { branch } from './aviary'
 import { CARD, GROUND, LINE, LOW, MID, PICKED, TILE_H, WARM, nestSvg, aliveSvg, barsSvg, cornerSvg, heartSvg, speakerSvg, tickSvg, tileSvg, vivid, type Alive, type Manner } from './look'
 import { FLEDGE, FULL, HATCH, NEW, grow, nest as nestDots, type Brood } from './things'
 import { SWITCH_W, SWITCH_H } from './switch'
@@ -46,7 +47,7 @@ type Prefs = {
   notify: 'calls' | 'all' | 'none'
   flights: 'never' | 'rare' | 'usual' | 'often'
   surprises: 'never' | 'rare' | 'usual' | 'often'
-  lands: boolean; nest: boolean; visitors: boolean; seeds: boolean; signs: boolean; grows: boolean
+  lands: boolean; nest: boolean; visitors: boolean; seeds: boolean; signs: boolean; grows: boolean; missed: boolean
 }
 
 // New projects get the gentlest birds first; the loud and strange ones are for choosing.
@@ -156,7 +157,7 @@ function readPrefs(options: Record<string, unknown>): Prefs {
     notify: pick(options.notify, ['calls', 'all', 'none'] as const, 'all'),
     flights: pick(options.flights, ['never', 'rare', 'usual', 'often'] as const, 'usual'),
     surprises: pick(options.surprises, ['never', 'rare', 'usual', 'often'] as const, 'usual'),
-    lands: options.lands !== false, nest: options.nest === true, visitors: options.visitors !== false,
+    lands: options.lands !== false, nest: options.nest === true, visitors: options.visitors !== false, missed: options.missed !== false,
     seeds: options.seeds !== false, signs: options.signs !== false, grows: options.grows !== false,
   }
 }
@@ -223,7 +224,7 @@ async function projectRoot($: EngineInterface): Promise<string> {
 
 type Projects = Record<string, string>
 
-type Seat = { bird: string; root: string; at: number; status?: 'busy' | 'waiting' | 'idle'; topic?: string; day?: string }
+type Seat = { bird: string; root: string; at: number; status?: 'busy' | 'waiting' | 'idle'; topic?: string; day?: string; ended?: number } // ended: when Claude last stopped working there
 type Seats = Record<string, Seat>
 const LIVE_MS = 12 * 3600_000 // a session not heard from for this long no longer holds its bird
 const KEEP_MS = 7 * 24 * 3600_000
@@ -292,7 +293,8 @@ async function seatStatus($: EngineInterface, status: 'busy' | 'waiting' | 'idle
     const seats: Seats = (read.value as Seats) ?? {}
     const mine = seats[sid]
     if (!mine || (mine.status === status && mine.topic === about)) return
-    const { isSet } = await $.store.set('sessions', { ...seats, [sid]: { ...mine, status, topic: about, at: await $.clock.now() } }, { ifVersion: read.version })
+    const now = await $.clock.now()
+    const { isSet } = await $.store.set('sessions', { ...seats, [sid]: { ...mine, status, topic: about, at: now, ...(status !== 'busy' && mine.status === 'busy' ? { ended: now } : {}) } }, { ifVersion: read.version })
     if (isSet) return
   }
 }
@@ -789,8 +791,29 @@ async function nestGrows($: EngineInterface) {
   }
 }
 // What the bird on the message box has around it: the nest, how full the conversation is, a session that waits.
-type Around = { nest?: { twigs: number; egg?: string; chick?: string; warm: number }; full: number; visit?: { id: string; bird: string; root: string; topic: string } }
+type Around = { nest?: { twigs: number; egg?: string; chick?: string; warm: number }; full: number; visit?: { id: string; bird: string; root: string; topic: string; done?: boolean } }
 let around: Around = { full: 0 }, looked = false
+// Back after a while: what the other sessions did meanwhile, in one line, and the bird of the last one comes to tell.
+const AWAY_MS = 5 * 60_000
+let messenger: { id: string; until: number } | undefined
+const listed = (names: string[]) => names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+export function missedLine(seats: Record<string, { root: string; status?: string; ended?: number }>, sid: string, muted: string[], from: number, to: number): { line: string; id?: string } {
+  const news = Object.entries(seats).filter(([id, s]) => id !== sid && s.ended && s.ended > from && s.ended <= to && s.status !== 'busy' && !muted.includes(s.root)).sort(([, a], [, b]) => b.ended! - a.ended!)
+  const named = (asks: boolean) => [...new Set(news.filter(([, s]) => (s.status === 'waiting') === asks).map(([, s]) => projectName(s.root)))]
+  const asks = named(true), done = named(false).filter(n => !asks.includes(n)), short = (l: string[]) => listed(l.length > 3 ? [...l.slice(0, 2), `${l.length - 2} more`] : l)
+  const parts = [asks.length ? `${short(asks)} ${asks.length > 1 ? 'need' : 'needs'} you` : '', done.length ? `${short(done)} ${done.length > 1 ? 'are' : 'is'} done` : ''].filter(Boolean)
+  return { line: parts.length ? `While you were away: ${parts.join(', ')}` : '', id: news.find(([, s]) => s.status !== 'waiting')?.[0] }
+}
+async function welcomeBack($: EngineInterface, prefs: Prefs) {
+  const [had, now] = await Promise.all([$.store.get('last_seen', { isVersioned: true }), $.clock.now()]), from = Number(had.value ?? 0)
+  if (from && now - from < 30_000) return
+  if (!(await $.store.set('last_seen', now, { ifVersion: had.version })).isSet || !from || now - from < AWAY_MS || !prefs.missed) return
+  const [seats, muted, sid] = await Promise.all([$.store.get('sessions'), mutedProjects($), $.session.id()])
+  const { line, id } = missedLine((seats as Seats | undefined) ?? {}, sid, muted, from, now)
+  if (!line) return
+  if (id) messenger = { id, until: now + 3 * 60_000 }
+  await $.ui.toast(line)
+}
 async function lookAround($: EngineInterface, prefs: Prefs) {
   looked = true
   const [n, use, seats, muted, sid, now] = await Promise.all([
@@ -798,11 +821,13 @@ async function lookAround($: EngineInterface, prefs: Prefs) {
     prefs.visitors ? $.store.get('sessions').then(s => (s as Seats | undefined) ?? {}, () => ({} as Seats)) : ({} as Seats), mutedProjects($), $.session.id(), $.clock.now(),
   ])
   const asks = Object.entries(seats).filter(([id, s]) => id !== sid && s.status === 'waiting' && now - s.at < 10 * 60_000 && !muted.includes(s.root) && byId(s.bird)).sort(([, a], [, b]) => b.at - a.at)
-  const [id, s] = asks.find(([k]) => k === around.visit?.id) ?? asks[0] ?? []
+  if (messenger && now > messenger.until) messenger = undefined
+  const told = messenger && seats[messenger.id] && seats[messenger.id]!.status !== 'busy' && byId(seats[messenger.id]!.bird) ? [messenger.id, seats[messenger.id]!] as const : undefined
+  const [id, s] = asks.find(([k]) => k === around.visit?.id) ?? asks[0] ?? told ?? []
   const next: Around = {
     full: Math.round(Math.max(0, Math.min(1, ((use?.context.percent ?? 0) - 25) / 65)) * 10) / 10, // nothing shows before a quarter full
     ...(n ? { nest: { twigs: n.twigs, warm: n.warm / (n.chick ? FLEDGE : HATCH), ...(n.egg ? { egg: await inkOf($, n.egg) } : {}), ...(n.chick ? { chick: await inkOf($, n.chick) } : {}) } } : {}),
-    ...(id && s ? { visit: { id, bird: s.bird, root: s.root, topic: s.topic ?? '' } } : {}),
+    ...(id && s ? { visit: { id, bird: s.bird, root: s.root, topic: s.topic ?? '', ...(s.status === 'waiting' ? {} : { done: true }) } } : {}),
   }
   if (JSON.stringify(next) === JSON.stringify(around)) return
   around = next; stirred = { ...stirred, look: stirred.look + 1 }; await stirUp($)
@@ -913,7 +938,7 @@ async function endTake($: EngineInterface, key: string) {
 }
 
 // settings that are a plain yes or no: a switch, the first of their two options being yes
-const YES_NO = new Set(['when_helper', 'quiet_in_calls', 'quiet_in_focus', 'show_name', 'lands', 'nest', 'visitors', 'seeds', 'signs', 'grows'])
+const YES_NO = new Set(['when_helper', 'quiet_in_calls', 'quiet_in_focus', 'show_name', 'lands', 'nest', 'visitors', 'seeds', 'signs', 'grows', 'missed'])
 const ROWS: readonly (readonly [string, string, Choice])[] = [
   ['when_done', 'Claude is done', [['phrase', 'Song'], ['visit', 'Long'], ['forest', 'Repeat'], ['silent', 'Off']]],
   ['when_helper', 'A subagent is done', [['call', 'A call'], ['silent', 'Nothing']]],
@@ -929,12 +954,13 @@ const ROWS: readonly (readonly [string, string, Choice])[] = [
   ['surprises', 'Surprises and weather', [['never', 'Never'], ['rare', 'Rarely'], ['usual', 'Usual'], ['often', 'Often']]],
   ['lands', 'Lands on messages', [['true', 'On'], ['false', 'Off']]],
   ['nest', 'Builds a nest', [['true', 'On'], ['false', 'Off']]],
-  ['visitors', 'Visits from waiting sessions', [['true', 'On'], ['false', 'Off']]],
+  ['visitors', 'Visits from other sessions', [['true', 'On'], ['false', 'Off']]],
   ['seeds', 'Seeds after long tasks', [['true', 'On'], ['false', 'Off']]],
   ['signs', 'Hearts and notes', [['true', 'On'], ['false', 'Off']]],
   ['grows', 'Gets rounder as the context fills', [['true', 'On'], ['false', 'Off']]],
   ['new_bird', 'New bird', [['keep', 'Never'], ['day', 'Every day'], ['session', 'Every session']]],
   ['notify', 'Notifications', [['all', 'All'], ['calls', 'Needs you'], ['none', 'Off']]],
+  ['missed', 'What you missed', [['true', 'On'], ['false', 'Off']]],
   ['show_name', 'Bird name in status bar', [['true', 'Shown'], ['false', 'Hidden']]],
 ]
 
@@ -977,7 +1003,7 @@ function current(prefs: Prefs, key: string): string {
     case 'show_name': return String(prefs.showName)
     case 'flights': return prefs.flights
     case 'surprises': return prefs.surprises
-    case 'lands': case 'nest': case 'visitors': case 'seeds': case 'signs': case 'grows': return String(prefs[key])
+    case 'lands': case 'nest': case 'visitors': case 'seeds': case 'signs': case 'grows': case 'missed': return String(prefs[key])
     default: return ''
   }
 }
@@ -1099,14 +1125,14 @@ export const register: Register = (on, options) => {
       await playTake($, bird, bird.call.length ? 'call' : 'done', 1, prefs.volume, bird.id === own.id)
       return {}
     }
-    if (fromBird && (e.data as { look?: unknown } | undefined)?.look === true) { await lookAround($, prefs); return {} }
+    if (fromBird && (e.data as { look?: unknown } | undefined)?.look === true) { await welcomeBack($, prefs).catch(() => {}); await lookAround($, prefs); return {} }
     if (fromBird && (e.data as { news?: unknown } | undefined)?.news === 'fed') { // a seed eaten also feeds the young one in the nest
       if ((await nestOf($)).chick) { await nestGrows($); await lookAround($, prefs) }
       return {}
     }
     if (fromBird && typeof (e.data as { who?: unknown } | undefined)?.who === 'string') {
       const v = around.visit
-      if (v) await $.ui.toast(`${plainName(byId(v.bird)!)}: ${projectName(v.root)} needs you${v.topic ? `, ${v.topic}` : ''}`)
+      if (v) await $.ui.toast(`${plainName(byId(v.bird)!)}: ${projectName(v.root)} ${v.done ? 'is done' : 'needs you'}${v.topic ? `, ${v.topic}` : ''}`)
       return {}
     }
     if (fromBird && typeof (e.data as { sky?: unknown } | undefined)?.sky === 'string') { if (skyOn) void crossSky($, (e.data as { sky: string }).sky === 'right').catch(() => {}); return {} }
@@ -1304,10 +1330,11 @@ export const register: Register = (on, options) => {
       if (at === root && !quietNow) stopSinging()
       await redraw()
     }
-    const sessionRow = (id: string, who: Bird, at: string, st: string | undefined, about: string | undefined, picked: boolean) => {
+    const ago = (t: number | undefined) => { const m = t ? Math.floor((now - t) / 60_000) : 0; return !t || m < 1 ? '' : m < 60 ? ` ${m} min ago` : ` ${Math.floor(m / 60)} h ago` }
+    const sessionRow = (id: string, who: Bird, at: string, st: string | undefined, about: string | undefined, picked: boolean, ended?: number) => {
       const off = mutedList.includes(at), asks = st === 'waiting', m = mover(who.id), name = projectName(at)
       const how: Manner = off || hush ? 'sleep' : asks ? 'call' : st === 'busy' ? 'work' : 'idle'
-      const line = `${plain(who)}, ${off ? 'muted' : stateWord(st).replace(/^\w/, c => c.toLowerCase())}`
+      const line = `${plain(who)}, ${off ? 'muted' : stateWord(st).replace(/^\w/, c => c.toLowerCase()) + (st === 'idle' ? ago(ended) : '')}`
       return (
         <Box key={`seat-${id}`} flexDirection="row" alignItems="center" justifyContent="space-between" height={pt(60)} paddingRight={px(16)} backgroundColor={picked && live ? PICKED : undefined}>
           <Box flexGrow={1} flexShrink={1}>
@@ -1326,9 +1353,9 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
-    const rows: { id: string; who: Bird; at: string; st?: string; about?: string }[] = [
+    const rows: { id: string; who: Bird; at: string; st?: string; about?: string; ended?: number }[] = [
       { id: sid, who: own, at: root, st: session },
-      ...seats.map(([id, s]) => ({ id, who: byId(s.bird)!, at: s.root, st: s.status, about: s.topic }))]
+      ...seats.map(([id, s]) => ({ id, who: byId(s.bird)!, at: s.root, st: s.status, about: s.topic, ended: s.ended }))]
     rows.sort((a, b) => Number(b.st === 'waiting') - Number(a.st === 'waiting')) // whoever waits for you comes first
     const shownId = seat ? target! : sid
     const sessions = (
@@ -1336,7 +1363,7 @@ export const register: Register = (on, options) => {
         {title('Sessions')}
         {card('c-sessions', rows.flatMap((r, i) => [
           ...(i ? [rows[i - 1]!.id === shownId || r.id === shownId ? <Box key={`l-s${i}`} height={pt(1)} /> : rule(`s${i}`)] : []),
-          sessionRow(r.id, r.who, r.at, r.st, r.about, r.id === shownId)]))}
+          sessionRow(r.id, r.who, r.at, r.st, r.about, r.id === shownId, r.ended)]))}
       </Box>
     )
 
@@ -1507,7 +1534,40 @@ export const register: Register = (on, options) => {
       }), radio ? <Text color={MID}>{`until ${clock(radio.until)}`}</Text> : null)])
     const perched_ = group('On the message box', [row('size'), row('pace'), row('flights'), row('nest'), row('new_bird')])
     const extras = group('Small surprises', [row('surprises'), row('lands'), row('seeds'), row('visitors'), row('grows'), row('signs')])
-    const seen = group('Alerts', [row('notify'), row('show_name')])
+    const seen = group('Alerts', [row('notify'), row('missed'), row('show_name')])
+    // ---- the aviary: the same sessions, all together on their branches; only when there are several
+    const W = cols * CW_PT, each = W < 340 ? 2 : W < 560 ? 3 : W < 820 ? 4 : 5, rowH = 126, seatH = 58, perched = [...rows].sort((a, b) => a.id < b.id ? -1 : 1) // each keeps its place, whatever its state
+    const aviary = Svg && live && rows.length > 1 ? (
+      <Box key="aviary" flexDirection="column">
+        {title('Aviary')}
+        {Array.from({ length: Math.ceil(perched.length / each) }, (_, i) => {
+          const here = perched.slice(i * each, i * each + each), left = i % 2 === 0, col = W / each
+          const b = branch(W, rowH, 66, Math.min(W * 0.97, (here.length + 0.35) * col), left, 3 + i)
+          return (
+            <Box key={`branch-${i}`} position="relative" flexDirection="row" justifyContent={left ? 'flex-start' : 'flex-end'} width={cols} height={pt(rowH)}>
+              <Box position="absolute" top={0} left={0} width={cols} height={pt(rowH)}><Svg source={b.svg} alt="" width={W} height={rowH} /></Box>
+              {(left ? here : [...here].reverse()).map(r => {
+                const j = here.indexOf(r)
+                const m = mover(r.who.id), off = mutedList.includes(r.at), y = b.top((left ? j + 0.5 : each - j - 0.5) * col), name = projectName(r.at)
+                const how: Manner = off || hush ? 'sleep' : r.st === 'waiting' ? 'call' : r.st === 'busy' ? 'work' : 'idle'
+                return (
+                  <Box key={`nook-${r.id}`} width={px(col)} height={pt(rowH)} flexShrink={0}>
+                    <Button key={`nook-open-${r.id}`} plain label={`${name}: ${plain(r.who)}`} onPress={async () => { target = r.id === sid ? undefined : r.id; family = undefined; wanted = ''; await redraw() }}>
+                      <Box flexDirection="column" alignItems="center" width={px(col)} height={pt(rowH)}>
+                        <Box height={pt(Math.max(0, y - seatH + 1.5))} />
+                        {m ? <Svg source={aliveSvg(m, how, seedOf(r.id + r.who.id), 60, seatH)} alt={plain(r.who)} width={60} height={seatH} /> : <Box height={pt(seatH)} />}
+                        <Box height={pt(Math.max(0, 92 - y))} />
+                        <Text size="footnote" wrap="truncate-end" color={r.st === 'waiting' && !off ? WARM : r.id === shownId ? undefined : MID}>{name}</Text>
+                      </Box>
+                    </Button>
+                  </Box>
+                )
+              })}
+            </Box>
+          )
+        })}
+      </Box>
+    ) : null
     const changed = Object.keys((await overrides($))).length > 0
     const reset = changed ? <Box key="reset" flexDirection="row"><Button key="reset-all" plain dimColor onPress={async () => { await $.store.delete('settings'); await refreshPrefs($, prefs, opts); await redraw() }}>Reset settings</Button></Box> : null
 
@@ -1521,6 +1581,7 @@ export const register: Register = (on, options) => {
             {many === 3 ? [stack('a', sessions, hero), stack('b', grid, perched_, extras), stack('c', voice, air, sings, silence, listen, seen, reset)] : [stack('a', sessions, hero, voice, air, sings), stack('b', grid, perched_, extras, silence, listen, seen, reset)]}
           </Box>
         )}
+        {aviary}
       </Box>
     )
   })

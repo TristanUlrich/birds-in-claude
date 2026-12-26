@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { findBird, flight, nextPerch, focusIsOn, frontBundle, inQuietHours, parseDuration, pathsOf, projectName, projectUnderHome } from './register'
+import { findBird, flight, nextPerch, focusIsOn, frontBundle, inQuietHours, parseDuration, pathsOf, projectName, projectUnderHome, missedLine } from './register'
 import { DRAWN_IDS } from './drawn'
 import { born, drag, grab, live, release } from './life'
 import { SONO as BENCH_SONO } from './bench-data'
@@ -771,6 +771,29 @@ test('the heart keeps a favourite, the message box can be left empty, and the bi
   const none = await $.ui.mount(beside)
   expect(await none.find({ type: 'Client' })).toBeFalsy()
   w.release?.(); w.hold = false
+})
+
+test('back after a while: one line says what the other sessions did meanwhile, once, and never for a short absence', async ($, on) => {
+  const seats = { me: { root: '/x/nonet', ended: 50 }, a: { root: '/x/uptick', status: 'idle', ended: 60 }, b: { root: '/x/garden', status: 'waiting', ended: 70 }, c: { root: '/x/old', status: 'idle', ended: 5 }, d: { root: '/x/quiet', status: 'idle', ended: 60 }, e: { root: '/x/still', status: 'busy', ended: 60 } }
+  expect(missedLine(seats, 'me', ['/x/quiet'], 10, 100)).toEqual({ line: `While you were away: ${projectName('/x/garden')} needs you, ${projectName('/x/uptick')} is done`, id: 'a' })
+  expect(missedLine(seats, 'me', [], 80, 100).line).toBe('')
+  const w = world(); engine(on, w); roundBirds(on)
+  const ui = await $.ui.mount(beside)
+  const back = async (gone: number) => { w.toasts.length = 0; w.store.set('last_seen', { v: w.t - gone, n: 1 }); w.store.set('sessions', { v: { a: { bird: 'robin', root: '/x/uptick', at: w.t - 90_000, status: 'idle', ended: w.t - 90_000 } }, n: 1 }); await ui.post({ look: true }, { in: 'perch' } as any); await settle(); return w.toasts.filter(t => t.startsWith('While you were away')).length }
+  expect(await back(20 * 60_000)).toBe(1)
+  w.toasts.length = 0; await ui.post({ look: true }, { in: 'perch' } as any); await settle()
+  expect(w.toasts.length).toBe(0)
+  expect(await back(2 * 60_000)).toBe(0)
+  await ui.unmount()
+})
+
+test('what you missed can be turned off', { options: { missed: false } }, async ($, on) => {
+  const w = world(); engine(on, w); roundBirds(on)
+  const ui = await $.ui.mount(beside)
+  w.store.set('last_seen', { v: w.t - 20 * 60_000, n: 1 }); w.store.set('sessions', { v: { a: { bird: 'robin', root: '/x/uptick', at: w.t - 90_000, status: 'idle', ended: w.t - 90_000 } }, n: 1 })
+  await ui.post({ look: true }, { in: 'perch' } as any); await settle()
+  expect(w.toasts.length).toBe(0)
+  await ui.unmount()
 })
 
 // Not a check: prints the panel's tree at three widths for the local bench (ecoute/banc, run by ecoute/banc/dump.sh),
